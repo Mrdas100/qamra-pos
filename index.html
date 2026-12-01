@@ -90,7 +90,7 @@ h2{color:var(--b);margin:4px 0 12px}
 <header>
 <span class="logo">شاهي قمرا</span>
 <nav id="nav"></nav>
-<span class="who" id="who"></span>
+<span class="who" id="syncSt" title="المزامنة">⚪</span><span class="who" id="who"></span>
 <button class="o" style="color:#fff;border-color:#ffffff55" onclick="logout()">خروج</button>
 </header>
 <main id="main"></main>
@@ -2408,12 +2408,17 @@ let db;
 function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('qamra_pos',1);r.onupgradeneeded=()=>{const d=r.result;STORES.forEach(s=>{if(!d.objectStoreNames.contains(s))d.createObjectStore(s,{keyPath:'id'})})};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)})}
 function tx(s,m='readonly'){return db.transaction(s,m).objectStore(s)}
 const P=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
-const all=s=>P(tx(s).getAll());
-const put=(s,v)=>P(tx(s,'readwrite').put(v));
-const del=(s,id)=>P(tx(s,'readwrite').delete(id));
+const all=s=>P(tx(s).getAll()).then(a=>a.filter(x=>!x._del));
+const SYNC=['cats','products','sales','shifts','expenses','users'];
+const putL=(s,v)=>P(tx(s,'readwrite').put(v));
+const delL=(s,id)=>P(tx(s,'readwrite').delete(id));
+async function put(s,v){if(SYNC.includes(s)){v._u=Date.now();v._d=DEV}await putL(s,v);if(SYNC.includes(s))Sync.push(s,v)}
+async function del(s,id){await delL(s,id);if(SYNC.includes(s))Sync.push(s,{id,_del:true,_u:Date.now(),_d:DEV})}
 const get=(s,id)=>P(tx(s).get(id));
 async function kv(k,v){if(v===undefined){const x=await get('kv',k);return x?x.v:undefined}return put('kv',{id:k,v})}
 
+// ---------- device ----------
+let DEV=localStorage.getItem('qp_dev');if(!DEV){DEV='D'+Math.random().toString(36).slice(2,6).toUpperCase();try{localStorage.setItem('qp_dev',DEV)}catch(e){}}
 // ---------- helpers ----------
 const $=s=>document.querySelector(s);
 const r2=n=>Math.round((+n+Number.EPSILON)*100)/100;
@@ -2446,12 +2451,38 @@ async function init(){
  }
  S.settings={...DEF_SETTINGS,...(await kv('settings'))};
  await reloadCatalog();
- const sh=(await all('shifts')).find(x=>!x.closedAt);S.shift=sh||null;
- buildPin();
+ const sh=(await all('shifts')).find(x=>!x.closedAt&&!x._del&&(x.dev||DEV)===DEV);S.shift=sh||null;
+ buildPin();Sync.start();
  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 async function reloadCatalog(){S.cats=(await all('cats')).sort((a,b)=>(a.order??0)-(b.order??0));S.products=await all('products')}
-async function saveSettings(){await kv('settings',S.settings)}
+async function saveSettings(){await kv('settings',S.settings);const u=Date.now();await kv('settingsU',u);Sync.push('meta',{id:'settings',...S.settings,_u:u})}
+async function chain(){return (await kv('chain'))||{seq:0,icv:0,pih:DEF_SETTINGS.pih,prefix:(await kv('devPrefix'))||'A'}}
+
+// ---------- cloud sync (Firebase) ----------
+const FB_CONFIG={apiKey:"AIzaSyB81r-hrXTbL999S_IQzATZXTb8ekuqVuQ",authDomain:"qamra-pos.firebaseapp.com",projectId:"qamra-pos",storageBucket:"qamra-pos.firebasestorage.app",messagingSenderId:"879594097940",appId:"1:879594097940:web:7e670cca46592cd93d0601"};
+const Sync={fs:null,auth:null,user:null,unsubs:[],ready:false,
+ st(t,c){const e=$('#syncSt');if(e){e.textContent=c;e.title=t}},
+ load(src){return new Promise((res,rej)=>{const x=document.createElement('script');x.src=src;x.onload=res;x.onerror=rej;document.head.appendChild(x)})},
+ async start(){if(!FB_CONFIG||!FB_CONFIG.apiKey){this.st('المزامنة غير مفعّلة','⚪');return}
+  try{const V='https://www.gstatic.com/firebasejs/10.12.2/';await this.load(V+'firebase-app-compat.js');await this.load(V+'firebase-auth-compat.js');await this.load(V+'firebase-firestore-compat.js')}catch(e){this.st('لا يوجد اتصال — يعمل محلياً','🟠');return}
+  firebase.initializeApp(FB_CONFIG);this.auth=firebase.auth();this.fs=firebase.firestore();
+  try{await this.fs.enablePersistence({synchronizeTabs:true})}catch(e){}
+  this.auth.onAuthStateChanged(u=>{this.user=u;this.unsubs.forEach(f=>f());this.unsubs=[];if(u){this.ready=true;this.st('متصل: '+u.email,'🟢');this.listen();this.flush()}else{this.ready=false;this.st('سجّل دخول المزامنة من الإعدادات','🔴')}})},
+ clean(v){return JSON.parse(JSON.stringify(v))},
+ async push(store,v){const q=(await kv('outbox'))||{};q[store+'/'+v.id]=this.clean(v);await kv('outbox',q);this.flush()},
+ async flush(){if(!this.ready||this._fl)return;this._fl=true;try{const q=(await kv('outbox'))||{};const keys=Object.keys(q);for(let i=0;i<keys.length;i+=400){const b=this.fs.batch();keys.slice(i,i+400).forEach(k=>{const [st,id]=k.split('/');b.set(this.fs.collection(st).doc(id),q[k])});await b.commit()}
+  const q2=(await kv('outbox'))||{};keys.forEach(k=>{if(q2[k]&&q2[k]._u===q[k]._u)delete q2[k]});await kv('outbox',q2);if(Object.keys(q2).length)setTimeout(()=>{this._fl=false;this.flush()},500)}catch(e){console.warn('sync',e);this.st('خطأ مزامنة: '+e.message,'🟠');setTimeout(()=>{this._fl=false;this.flush()},15000);return}this._fl=false},
+ listen(){const since=async s=>((await kv('since'))||{})[s]||0;
+  [...SYNC,'meta'].forEach(async st=>{const t=await since(st);const un=this.fs.collection(st).where('_u','>',t).onSnapshot(async snap=>{let mx=t,touched=false;for(const ch of snap.docChanges()){const r=ch.doc.data();if(r._u>mx)mx=r._u;
+    if(st==='meta'){if(r.id==='settings'){const loc=(await kv('settingsU'))||0;if(r._u>loc){const{_u,id,...rest}=r;S.settings={...S.settings,...rest};await kv('settings',S.settings);await kv('settingsU',r._u);touched=true}}continue}
+    const loc=await get(st,r.id);if(!loc||(loc._u||0)<r._u){await putL(st,r);touched=true}}
+   const sm=(await kv('since'))||{};if(mx>(sm[st]||0)){sm[st]=mx;await kv('since',sm)}
+   if(touched){if(st==='cats'||st==='products')await reloadCatalog();if(S.user&&!['pos'].includes(S.page))render();else if(S.user&&S.page==='pos'&&(st==='cats'||st==='products')){drawCats&&$('#cats')&&(drawCats(),drawGrid())}}},e=>this.st('خطأ مزامنة: '+e.message,'🟠'));this.unsubs.push(un)})},
+ async login(email,pw){await this.auth.signInWithEmailAndPassword(email,pw)},
+ async logout(){await this.auth.signOut()},
+ async uploadAll(){const q=(await kv('outbox'))||{};for(const st of SYNC){for(const r of await P(tx(st).getAll())){if(!r._u)r._u=Date.now();q[st+'/'+r.id]=this.clean(r)}}q['meta/settings']=this.clean({id:'settings',...S.settings,_u:Date.now()});await kv('outbox',q);await this.flush()}
+};
 
 // ---------- login ----------
 let pin='';
@@ -2509,13 +2540,13 @@ function payDlg(){if(!S.shift){openShiftDlg();return}const t=totals();
 }
 async function createSale(pay,mode,base){
  const st=S.settings;const now=new Date();const isRet=!!base;
- st.invSeq=(st.invSeq||0)+1;st.icv=(st.icv||0)+1;
+ const ch=await chain();ch.seq++;ch.icv++;
  const cart=isRet?base.lines:S.cart.map(l=>({...l}));const t=isRet?{gross:-base.gross,disc:-base.disc,total:-base.total,vat:-base.vat,net:-base.net}:totals();
- const sale={id:uid(),no:(isRet?'RET-':'INV-')+String(st.invSeq).padStart(6,'0'),type:isRet?'return':'sale',refNo:isRet?base.no:null,uuid:crypto.randomUUID?crypto.randomUUID():uid(),icv:st.icv,at:now.toISOString(),date:dstr(now),user:S.user.name,shiftId:S.shift.id,orderType:isRet?base.orderType:S.orderType,note:isRet?'':(S.note||''),lines:cart,gross:t.gross,disc:t.disc,total:t.total,vat:t.vat,net:t.net,
-  pay:isRet?{cash:-(base.pay.cash||0),card:-(base.pay.card||0)}:pay,method:isRet?base.method:mode,pih:st.pih,zatca:'pending'};
+ const sale={id:uid(),no:(isRet?'RET-':'INV-')+ch.prefix+String(ch.seq).padStart(6,'0'),type:isRet?'return':'sale',refNo:isRet?base.no:null,uuid:crypto.randomUUID?crypto.randomUUID():uid(),icv:ch.icv,dev:DEV,at:now.toISOString(),date:dstr(now),user:S.user.name,shiftId:S.shift.id,orderType:isRet?base.orderType:S.orderType,note:isRet?'':(S.note||''),lines:cart,gross:t.gross,disc:t.disc,total:t.total,vat:t.vat,net:t.net,
+  pay:isRet?{cash:-(base.pay.cash||0),card:-(base.pay.card||0)}:pay,method:isRet?base.method:mode,pih:ch.pih,zatca:'pending'};
  sale.qr=zatcaQR(st.legal||st.name,st.vat,sale.at,f2(Math.abs(sale.total)),f2(Math.abs(sale.vat)));
- sale.hash=await sha256b64(JSON.stringify([sale.no,sale.uuid,sale.icv,sale.at,sale.total,sale.vat,sale.pih]));st.pih=sale.hash;
- await put('sales',sale);await saveSettings();return sale}
+ sale.hash=await sha256b64(JSON.stringify([sale.no,sale.uuid,sale.icv,sale.at,sale.total,sale.vat,sale.pih]));ch.pih=sale.hash;
+ await kv('chain',ch);await put('sales',sale);return sale}
 
 // ---------- ZATCA QR (TLV base64) ----------
 function zatcaQR(seller,vat,ts,total,vatAmt){const enc=new TextEncoder();const parts=[seller,vat,ts,total,vatAmt].map((v,i)=>{const b=enc.encode(String(v));return [i+1,b.length,...b]});const bytes=new Uint8Array(parts.flat());let s='';bytes.forEach(b=>s+=String.fromCharCode(b));return btoa(s)}
@@ -2544,7 +2575,7 @@ async function viewSale(id){const s=await get('sales',id);const retd=(await all(
 async function returnSale(id){if(!S.shift){toast('افتح وردية أولاً');return}const s=await get('sales',id);confirmBox(`إرجاع الفاتورة ${s.no} بمبلغ ${f2(s.total)} ر.س؟ سيُصدر إشعار دائن.`,async()=>{const r=await createSale(null,null,s);toast('تم إصدار '+r.no);printSale(r);render()})}
 
 // ---------- shift ----------
-function openShiftDlg(){modal(`<h3>فتح وردية</h3><label>النقد الافتتاحي في الدرج</label><input id="oc" type="number" inputmode="decimal" value="0"><button class="p" style="width:100%;margin-top:12px" id="osOk">فتح الوردية</button>`);$('#osOk').onclick=async()=>{const sh={id:uid(),openedAt:new Date().toISOString(),openedBy:S.user.name,opening:r2(+$('#oc').value||0),closedAt:null};await put('shifts',sh);S.shift=sh;closeModal();toast('تم فتح الوردية');render()}}
+function openShiftDlg(){modal(`<h3>فتح وردية</h3><label>النقد الافتتاحي في الدرج</label><input id="oc" type="number" inputmode="decimal" value="0"><button class="p" style="width:100%;margin-top:12px" id="osOk">فتح الوردية</button>`);$('#osOk').onclick=async()=>{const sh={id:uid(),dev:DEV,openedAt:new Date().toISOString(),openedBy:S.user.name,opening:r2(+$('#oc').value||0),closedAt:null};await put('shifts',sh);S.shift=sh;closeModal();toast('تم فتح الوردية');render()}}
 async function shiftSummary(sh){const sales=(await all('sales')).filter(s=>s.shiftId===sh.id);const exps=(await all('expenses')).filter(e=>e.shiftId===sh.id&&e.method==='cash'&&e.fromDrawer);
  const sum=f=>r2(sales.reduce((a,s)=>a+f(s),0));const o={count:sales.filter(s=>s.type==='sale').length,returns:sales.filter(s=>s.type==='return').length,total:sum(s=>s.total),vat:sum(s=>s.vat),cash:sum(s=>s.pay.cash||0),card:sum(s=>s.pay.card||0),disc:sum(s=>s.disc),exp:r2(exps.reduce((a,e)=>a+e.amount,0))};o.expected=r2(sh.opening+o.cash-o.exp);return o}
 async function renderShift(m){if(!S.shift){m.innerHTML=`<div class="page"><h2>الوردية</h2><p>لا توجد وردية مفتوحة.</p><button class="p" onclick="openShiftDlg()">فتح وردية</button>${await shiftHistory()}</div>`;return}
@@ -2613,7 +2644,7 @@ async function renCat(id,n){const c=S.cats.find(x=>x.id===id);c.name=n;await put
 async function mvCat(i,d){const j=i+d;if(j<0||j>=S.cats.length)return;[S.cats[i],S.cats[j]]=[S.cats[j],S.cats[i]];for(let k=0;k<S.cats.length;k++){S.cats[k].order=k;await put('cats',S.cats[k])}await reloadCatalog();window._drawCats()}
 
 // ---------- settings ----------
-async function renderSettings(m){const st=S.settings;const users=await all('users');const lastB=await kv('lastBackup');
+async function renderSettings(m){const st=S.settings;const pref=(await chain()).prefix;const users=await all('users');const lastB=await kv('lastBackup');
  m.innerHTML=`<div class="page" style="max-width:760px"><h2>بيانات المنشأة (تظهر في الفاتورة)</h2>
  <div class="row"><div><label>الاسم التجاري</label><input id="s_name" value="${esc(st.name)}"></div><div><label>اسم المنشأة القانوني</label><input id="s_legal" value="${esc(st.legal)}"></div></div>
  <div class="row"><div><label>الرقم الضريبي</label><input id="s_vat" value="${esc(st.vat)}"></div><div><label>السجل التجاري / الرقم الموحد</label><input id="s_cr" value="${esc(st.cr)}"></div></div>
@@ -2622,10 +2653,14 @@ async function renderSettings(m){const st=S.settings;const users=await all('user
  <label><input type="checkbox" id="s_print" style="width:auto" ${st.printAuto?'checked':''}> طباعة الإيصال تلقائياً بعد كل بيع</label>
  <button class="p" style="margin-top:10px" onclick="saveSet()">حفظ</button>
  <h2 style="margin-top:24px">المستخدمون</h2><table><tr><th>الاسم</th><th>الصلاحية</th><th>الرقم السري</th><th></th></tr>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${u.role==='admin'?'مدير':'كاشير'}</td><td>••••</td><td><button class="o" onclick="userDlg('${u.id}')">تعديل</button></td></tr>`).join('')}</table><button class="o" style="margin-top:8px" onclick="userDlg()">+ مستخدم</button>
+ <h2 style="margin-top:24px">المزامنة السحابية</h2><p style="color:var(--m)">تربط كل الأجهزة (الكاشير وجوالك) على نفس البيانات. الحالة: <b>${Sync.user?'متصل — '+esc(Sync.user.email):FB_CONFIG&&FB_CONFIG.apiKey?'غير مسجّل':'غير مفعّلة'}</b> · رمز هذا الجهاز: ${DEV}</p>
+ ${FB_CONFIG&&FB_CONFIG.apiKey?(Sync.user?`<div class="row"><button class="o" onclick="Sync.uploadAll().then(()=>toast('تم رفع كل البيانات'))">رفع كل بيانات هذا الجهاز</button><button class="o" onclick="Sync.logout().then(render)">تسجيل خروج المزامنة</button></div>`:`<div class="row"><input id="sy_e" type="email" placeholder="إيميل المزامنة"><input id="sy_p" type="password" placeholder="كلمة المرور"><button class="p" style="flex:0" id="syOk">دخول</button></div>`):''}
+ <div class="row" style="margin-top:8px;align-items:end"><div><label>حرف ترقيم فواتير هذا الجهاز</label><input id="s_pref" maxlength="2" value="${esc(pref)}"></div><button class="o" style="flex:0" onclick="savePref()">حفظ</button></div>
  <h2 style="margin-top:24px">النسخ الاحتياطي</h2><p style="color:var(--m)">البيانات محفوظة على هذا الجهاز. خذ نسخة احتياطية يومياً واحفظها في مكان آمن. آخر نسخة: ${lastB?tstr(lastB):'لم تؤخذ بعد'}</p>
  <div class="row"><button class="g" onclick="backup()">تنزيل نسخة احتياطية</button><button class="o" onclick="$('#rf').click()">استرجاع نسخة</button></div><input type="file" id="rf" accept=".json" class="hide">
  <h2 style="margin-top:24px">الفوترة الإلكترونية (هيئة الزكاة)</h2><p style="color:var(--m)">الفواتير الحالية تحمل رمز QR المطلوب في المرحلة الأولى، ويُحفظ لكل فاتورة رقم UUID وعدّاد وسلسلة Hash جاهزة للربط. الربط مع منصة فاتورة (المرحلة الثانية) يُفعَّل لاحقاً. الفواتير المعلّقة للإرسال: <b id="zp">…</b></p></div>`;
- $('#rf').onchange=restore;$('#zp').textContent=(await all('sales')).filter(s=>s.zatca==='pending').length}
+ $('#rf').onchange=restore;if($('#syOk'))$('#syOk').onclick=async()=>{try{await Sync.login($('#sy_e').value.trim(),$('#sy_p').value);toast('تم الاتصال');setTimeout(render,500)}catch(e){toast('فشل الدخول: '+e.code)}};$('#zp').textContent=(await all('sales')).filter(s=>s.zatca==='pending').length}
+async function savePref(){const v=$('#s_pref').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!v){toast('أدخل حرفاً');return}const ch=await chain();ch.prefix=v;await kv('chain',ch);await kv('devPrefix',v);toast('تم')}
 async function saveSet(){Object.assign(S.settings,{name:$('#s_name').value,legal:$('#s_legal').value,vat:$('#s_vat').value.trim(),cr:$('#s_cr').value,address:$('#s_address').value,phone:$('#s_phone').value,footer:$('#s_footer').value,printAuto:$('#s_print').checked});if(!/^3\d{13}3$/.test(S.settings.vat))toast('تنبيه: الرقم الضريبي يجب أن يكون 15 رقماً يبدأ وينتهي بـ 3');else toast('تم الحفظ');await saveSettings()}
 async function userDlg(id){const u=id?await get('users',id):{id:'u'+uid(),name:'',pin:'',role:'cashier'};modal(`<h3>${id?'تعديل مستخدم':'مستخدم جديد'}</h3><label>الاسم</label><input id="un" value="${esc(u.name)}"><label>الرقم السري (4–6 أرقام)</label><input id="up" inputmode="numeric" value="${esc(u.pin)}"><label>الصلاحية</label><select id="ur"><option value="cashier" ${u.role==='cashier'?'selected':''}>كاشير</option><option value="admin" ${u.role==='admin'?'selected':''}>مدير</option></select><div class="row" style="margin-top:12px">${id&&id!==S.user.id?`<button class="d" onclick="delUser('${id}')">حذف</button>`:''}<button class="p" id="uOk">حفظ</button></div>`);
  $('#uOk').onclick=async()=>{const p=$('#up').value.trim();if(!/^\d{4,6}$/.test(p)){toast('الرقم السري 4–6 أرقام');return}const us=await all('users');if(us.some(x=>x.pin===p&&x.id!==u.id)){toast('الرقم السري مستخدم');return}if(u.id===S.user.id&&$('#ur').value!=='admin'){toast('لا يمكن إزالة صلاحية المدير عن نفسك');return}await put('users',{...u,name:$('#un').value.trim()||'مستخدم',pin:p,role:$('#ur').value});closeModal();render()}}
