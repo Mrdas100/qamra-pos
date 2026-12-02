@@ -2451,10 +2451,11 @@ async function init(){
  }
  S.settings={...DEF_SETTINGS,...(await kv('settings'))};
  await reloadCatalog();
- const sh=(await all('shifts')).find(x=>!x.closedAt&&!x._del&&(x.dev||DEV)===DEV);S.shift=sh||null;
+ await refreshShift();
  buildPin();Sync.start();
  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
+async function refreshShift(){const op=(await all('shifts')).filter(x=>!x.closedAt).sort((a,b)=>b.openedAt.localeCompare(a.openedAt));S.shift=op[0]||null}
 async function reloadCatalog(){S.cats=(await all('cats')).sort((a,b)=>(a.order??0)-(b.order??0));S.products=await all('products')}
 async function saveSettings(){await kv('settings',S.settings);const u=Date.now();await kv('settingsU',u);Sync.push('meta',{id:'settings',...S.settings,_u:u})}
 async function chain(){return (await kv('chain'))||{seq:0,icv:0,pih:DEF_SETTINGS.pih,prefix:(await kv('devPrefix'))||'A'}}
@@ -2478,7 +2479,7 @@ const Sync={fs:null,auth:null,user:null,unsubs:[],ready:false,
     if(st==='meta'){if(r.id==='settings'){const loc=(await kv('settingsU'))||0;if(r._u>loc){const{_u,id,...rest}=r;S.settings={...S.settings,...rest};await kv('settings',S.settings);await kv('settingsU',r._u);touched=true}}continue}
     const loc=await get(st,r.id);if(!loc||(loc._u||0)<r._u){await putL(st,r);touched=true}}
    const sm=(await kv('since'))||{};if(mx>(sm[st]||0)){sm[st]=mx;await kv('since',sm)}
-   if(touched){if(st==='cats'||st==='products')await reloadCatalog();if(S.user&&!['pos'].includes(S.page))render();else if(S.user&&S.page==='pos'&&(st==='cats'||st==='products')){drawCats&&$('#cats')&&(drawCats(),drawGrid())}}},e=>this.st('خطأ مزامنة: '+e.message,'🟠'));this.unsubs.push(un)})},
+   if(touched){if(st==='cats'||st==='products')await reloadCatalog();if(st==='shifts'){await refreshShift();if(S.user&&S.page==='pos'){$('#who').textContent=S.user.name+(S.shift?' · وردية مفتوحة':' · لا توجد وردية');if(S.shift&&!$('#modal').classList.contains('hide')&&$('#osOk'))closeModal()}}if(S.user&&!['pos'].includes(S.page))render();else if(S.user&&S.page==='pos'&&(st==='cats'||st==='products')){drawCats&&$('#cats')&&(drawCats(),drawGrid())}}},e=>this.st('خطأ مزامنة: '+e.message,'🟠'));this.unsubs.push(un)})},
  async login(email,pw){await this.auth.signInWithEmailAndPassword(email,pw)},
  async logout(){await this.auth.signOut()},
  async uploadAll(){const q=(await kv('outbox'))||{};for(const st of SYNC){for(const r of await P(tx(st).getAll())){if(!r._u)r._u=Date.now();q[st+'/'+r.id]=this.clean(r)}}q['meta/settings']=this.clean({id:'settings',...S.settings,_u:Date.now()});await kv('outbox',q);await this.flush()}
@@ -2575,7 +2576,7 @@ async function viewSale(id){const s=await get('sales',id);const retd=(await all(
 async function returnSale(id){if(!S.shift){toast('افتح وردية أولاً');return}const s=await get('sales',id);confirmBox(`إرجاع الفاتورة ${s.no} بمبلغ ${f2(s.total)} ر.س؟ سيُصدر إشعار دائن.`,async()=>{const r=await createSale(null,null,s);toast('تم إصدار '+r.no);printSale(r);render()})}
 
 // ---------- shift ----------
-function openShiftDlg(){modal(`<h3>فتح وردية</h3><label>النقد الافتتاحي في الدرج</label><input id="oc" type="number" inputmode="decimal" value="0"><button class="p" style="width:100%;margin-top:12px" id="osOk">فتح الوردية</button>`);$('#osOk').onclick=async()=>{const sh={id:uid(),dev:DEV,openedAt:new Date().toISOString(),openedBy:S.user.name,opening:r2(+$('#oc').value||0),closedAt:null};await put('shifts',sh);S.shift=sh;closeModal();toast('تم فتح الوردية');render()}}
+function openShiftDlg(){modal(`<h3>فتح وردية</h3><label>النقد الافتتاحي في الدرج</label><input id="oc" type="number" inputmode="decimal" value="0"><button class="p" style="width:100%;margin-top:12px" id="osOk">فتح الوردية</button>`);$('#osOk').onclick=async()=>{await refreshShift();if(S.shift){closeModal();toast('فيه وردية مفتوحة من جهاز آخر');render();return}const sh={id:uid(),dev:DEV,openedAt:new Date().toISOString(),openedBy:S.user.name,opening:r2(+$('#oc').value||0),closedAt:null};await put('shifts',sh);S.shift=sh;closeModal();toast('تم فتح الوردية');render()}}
 async function shiftSummary(sh){const sales=(await all('sales')).filter(s=>s.shiftId===sh.id);const exps=(await all('expenses')).filter(e=>e.shiftId===sh.id&&e.method==='cash'&&e.fromDrawer);
  const sum=f=>r2(sales.reduce((a,s)=>a+f(s),0));const o={count:sales.filter(s=>s.type==='sale').length,returns:sales.filter(s=>s.type==='return').length,total:sum(s=>s.total),vat:sum(s=>s.vat),cash:sum(s=>s.pay.cash||0),card:sum(s=>s.pay.card||0),disc:sum(s=>s.disc),exp:r2(exps.reduce((a,e)=>a+e.amount,0))};o.expected=r2(sh.opening+o.cash-o.exp);return o}
 async function renderShift(m){if(!S.shift){m.innerHTML=`<div class="page"><h2>الوردية</h2><p>لا توجد وردية مفتوحة.</p><button class="p" onclick="openShiftDlg()">فتح وردية</button>${await shiftHistory()}</div>`;return}
@@ -2586,7 +2587,7 @@ async function renderShift(m){if(!S.shift){m.innerHTML=`<div class="page"><h2>ا
 async function shiftHistory(){const l=(await all('shifts')).filter(s=>s.closedAt).sort((a,b)=>b.openedAt.localeCompare(a.openedAt)).slice(0,15);if(!l.length)return'';return `<h2 style="margin-top:20px">آخر الورديات</h2><table><tr><th>فتح</th><th>إقفال</th><th>المبيعات</th><th>المتوقع</th><th>الفعلي</th><th>الفرق</th><th></th></tr>${l.map(s=>`<tr><td>${tstr(s.openedAt)}</td><td>${tstr(s.closedAt)}</td><td>${f2(s.sum.total)}</td><td>${f2(s.sum.expected)}</td><td>${f2(s.counted)}</td><td style="color:${s.diff<0?'var(--bad)':'var(--ok)'}">${f2(s.diff)}</td><td><button class="o" onclick="printZ('${s.id}')">طباعة</button></td></tr>`).join('')}</table>`}
 async function closeShiftDlg(){const o=await shiftSummary(S.shift);modal(`<h3>إقفال الوردية</h3><p>النقد المتوقع في الدرج: <b>${f2(o.expected)}</b></p><label>النقد الفعلي بعد العد</label><input id="cc" type="number" inputmode="decimal"><div id="df" style="margin-top:8px"></div><button class="d" style="width:100%;margin-top:12px" id="csOk">إقفال وطباعة التقرير</button>`);
  $('#cc').oninput=()=>{const d=r2((+$('#cc').value||0)-o.expected);$('#df').innerHTML=`الفرق: <b style="color:${d<0?'var(--bad)':'var(--ok)'}">${f2(d)}</b>`};
- $('#csOk').onclick=async()=>{if($('#cc').value===''){toast('أدخل النقد الفعلي');return}const sh={...S.shift,closedAt:new Date().toISOString(),closedBy:S.user.name,counted:r2(+$('#cc').value),sum:o};sh.diff=r2(sh.counted-o.expected);await put('shifts',sh);S.shift=null;closeModal();printZ(sh.id);toast('تم إقفال الوردية');render()}}
+ $('#csOk').onclick=async()=>{if($('#cc').value===''){toast('أدخل النقد الفعلي');return}const cur=await get('shifts',S.shift.id);if(cur&&cur.closedAt){closeModal();await refreshShift();toast('الوردية أُقفلت من جهاز آخر');render();return}const sh={...S.shift,closedAt:new Date().toISOString(),closedBy:S.user.name,counted:r2(+$('#cc').value),sum:o};sh.diff=r2(sh.counted-o.expected);await put('shifts',sh);S.shift=null;closeModal();printZ(sh.id);toast('تم إقفال الوردية');render()}}
 async function printZ(id){const s=await get('shifts',id);const o=s.sum;printHTML(`<div class="rc"><div class="c"><h4>${esc(S.settings.name)}</h4><b>تقرير إقفال وردية (Z)</b></div><hr><div>فتح: ${tstr(s.openedAt)} — ${esc(s.openedBy)}</div><div>إقفال: ${tstr(s.closedAt)} — ${esc(s.closedBy)}</div><hr><table>${[['عدد الفواتير',o.count],['المرتجعات',o.returns],['إجمالي المبيعات',f2(o.total)],['منها ضريبة',f2(o.vat)],['الخصومات',f2(o.disc)],['نقدي',f2(o.cash)],['شبكة',f2(o.card)],['مصروفات من الدرج',f2(o.exp)],['النقد الافتتاحي',f2(s.opening)],['النقد المتوقع',f2(o.expected)],['النقد الفعلي',f2(s.counted)],['الفرق',f2(s.diff)]].map(x=>`<tr><td>${x[0]}</td><td style="text-align:left">${x[1]}</td></tr>`).join('')}</table></div>`)}
 
 // ---------- expenses ----------
