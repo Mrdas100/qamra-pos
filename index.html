@@ -74,7 +74,7 @@ th{background:#efe5d6;color:var(--b)}
 #login h1{color:var(--b);margin:0 0 4px}
 #pinDots{font-size:30px;letter-spacing:10px;height:40px;color:var(--b)}
 h2{color:var(--b);margin:4px 0 12px}
-@media(max-width:760px){#pos{flex-direction:column}#cart{width:100%;max-width:none;height:48%}}
+@media(max-width:760px){header{gap:6px;padding:6px 8px}header nav{order:5;flex:0 0 100%;flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}header nav button{white-space:nowrap;padding:7px 10px}#who{flex:1;font-size:12px}header .logo{margin:0}#pos{flex-direction:column}#cart{width:100%;max-width:none;height:48%}}
 #printArea{display:none}
 @media print{body *{visibility:hidden}#printArea,#printArea *{visibility:visible}#printArea{display:block;position:absolute;top:0;right:0;width:72mm}@page{margin:2mm;size:80mm auto}}
 .rc{font-family:Tahoma,Arial,sans-serif;font-size:12px;color:#000;width:72mm}
@@ -2442,7 +2442,7 @@ async function sha256b64(str){const b=await crypto.subtle.digest('SHA-256',new T
 
 // ---------- state ----------
 const S={user:null,settings:{},cats:[],products:[],shift:null,cart:[],cat:'all',q:'',orderType:'محلي',discount:{type:'amt',v:0},page:'pos'};
-const DEF_SETTINGS={name:'شاهي قمرا',legal:'محل شاهي قمرا',vat:'314206199300003',cr:'7051544935',address:'الرياض، المملكة العربية السعودية',phone:'',footer:'شكراً لزيارتكم ☕',invSeq:0,icv:0,pih:'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==',printAuto:true,drawerExpenses:true};
+const DEF_SETTINGS={name:'شاهي قمرا',legal:'محل شاهي قمرا',vat:'314206199300003',cr:'7051544935',address:'الرياض، المملكة العربية السعودية',phone:'',footer:'شكراً لزيارتكم ☕',invSeq:0,icv:0,pih:'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==',printAuto:true,drawerExpenses:true,target:30000};
 
 async function init(){
  await openDB();
@@ -2495,16 +2495,16 @@ const Sync={fs:null,auth:null,user:null,unsubs:[],ready:false,
 let pin='';
 function buildPin(){const k=$('#pinKeys');k.innerHTML='';['1','2','3','4','5','6','7','8','9','C','0','⌫'].forEach(x=>{const b=document.createElement('button');b.textContent=x;b.onclick=()=>pinKey(x);k.appendChild(b)});document.addEventListener('keydown',e=>{if(!$('#login').classList.contains('hide')){if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')pinKey('⌫')}})}
 async function pinKey(x){if(x==='C')pin='';else if(x==='⌫')pin=pin.slice(0,-1);else if(pin.length<6)pin+=x;$('#pinDots').textContent='•'.repeat(pin.length);
- if(pin.length>=4){const u=(await all('users')).find(u=>u.pin===pin);if(u){S.user=u;pin='';$('#pinDots').textContent='';$('#login').classList.add('hide');$('#app').classList.remove('hide');render()}else if(pin.length===6){pin='';$('#pinDots').textContent='';toast('رقم سري غير صحيح')}}}
+ if(pin.length>=4){const u=(await all('users')).find(u=>u.pin===pin);if(u){S.user=u;pin='';$('#pinDots').textContent='';$('#login').classList.add('hide');$('#app').classList.remove('hide');if(u.role==='admin'&&innerWidth<760)S.page='dash';else if(S.page==='dash'&&u.role!=='admin')S.page='pos';render()}else if(pin.length===6){pin='';$('#pinDots').textContent='';toast('رقم سري غير صحيح')}}}
 function logout(){S.user=null;S.cart=[];$('#app').classList.add('hide');$('#login').classList.remove('hide')}
 const isAdmin=()=>S.user&&S.user.role==='admin';
 
 // ---------- nav ----------
-const PAGES=[['pos','البيع'],['invoices','الفواتير'],['shift','الوردية'],['expenses','المصروفات'],['reports','التقارير',1],['products','المنتجات',1],['settings','الإعدادات',1]];
+const PAGES=[['dash','لوحة التحكم',1],['pos','البيع'],['invoices','الفواتير'],['shift','الوردية'],['expenses','المصروفات'],['reports','التقارير',1],['products','المنتجات',1],['settings','الإعدادات',1]];
 function render(){
  $('#who').textContent=S.user.name+(S.shift?' · وردية مفتوحة':' · لا توجد وردية');
  $('#nav').innerHTML=PAGES.filter(p=>!p[2]||isAdmin()).map(p=>`<button class="${S.page===p[0]?'on':''}" onclick="go('${p[0]}')">${p[1]}</button>`).join('');
- const m=$('#main');({pos:renderPOS,invoices:renderInvoices,shift:renderShift,expenses:renderExpenses,reports:renderReports,products:renderProducts,settings:renderSettings})[S.page](m);
+ const m=$('#main');({dash:renderDash,pos:renderPOS,invoices:renderInvoices,shift:renderShift,expenses:renderExpenses,reports:renderReports,products:renderProducts,settings:renderSettings})[S.page](m);
 }
 function go(p){S.page=p;render()}
 
@@ -2570,6 +2570,34 @@ function receiptHTML(s){const st=S.settings;const ret=s.type==='return';
 function printHTML(h){$('#printArea').innerHTML=h;setTimeout(()=>window.print(),60)}
 function printSale(s){printHTML(receiptHTML(s))}
 
+
+// ---------- owner dashboard ----------
+function periodRange(k){const t=new Date();t.setHours(0,0,0,0);let a=new Date(t),b=new Date(t),pa,pb;
+ if(k==='day'){pa=new Date(t);pa.setDate(pa.getDate()-1);pb=new Date(pa)}
+ else if(k==='week'){a.setDate(t.getDate()-((t.getDay()+1)%7));pa=new Date(a);pa.setDate(pa.getDate()-7);pb=new Date(t);pb.setDate(pb.getDate()-7)}
+ else{a=new Date(t.getFullYear(),t.getMonth(),1);pa=new Date(t.getFullYear(),t.getMonth()-1,1);pb=new Date(pa);pb.setDate(Math.min(t.getDate(),new Date(t.getFullYear(),t.getMonth(),0).getDate())-1)}
+ return{a:dstr(a),b:dstr(b),pa:dstr(pa),pb:dstr(pb)}}
+function sumSales(l){const sum=f=>r2(l.reduce((x,s)=>x+f(s),0));return{tot:sum(s=>s.total),net:sum(s=>s.net),vat:sum(s=>s.vat),cash:sum(s=>s.pay.cash||0),card:sum(s=>s.pay.card||0),cnt:l.filter(s=>s.type==='sale').length}}
+function chg(c,p){if(!p)return'';const v=Math.round((c-p)/Math.abs(p)*100);return `<span style="font-size:12px;color:${v<0?'var(--bad)':'var(--ok)'}">${v<0?'↓':'↑'} ${Math.abs(v)}%</span>`}
+async function renderDash(m){const k=S.dk||'day';const R=periodRange(k);const sales=await all('sales'),exps=await all('expenses');
+ const cur=sales.filter(s=>s.date>=R.a&&s.date<=R.b),prev=sales.filter(s=>s.date>=R.pa&&s.date<=R.pb);const c=sumSales(cur),p=sumSales(prev);
+ const ex=exps.filter(e=>e.date>=R.a&&e.date<=R.b),exN=r2(ex.reduce((x,e)=>x+e.amount-(e.vat||0),0));
+ const mStart=today().slice(0,8)+'01';const mTot=sumSales(sales.filter(s=>s.date>=mStart)).tot;const tg=+S.settings.target||0;const pct=tg?Math.min(100,Math.round(mTot/tg*100)):0;
+ const byP={};cur.forEach(s=>{const sg=s.type==='return'?-1:1;const ratio=s.gross?s.total/s.gross:1;s.lines.forEach(l=>{byP[l.name]=byP[l.name]||{q:0,v:0};byP[l.name].q+=sg*l.qty;byP[l.name].v+=sg*l.price*l.qty*ratio})});
+ const top=Object.entries(byP).sort((a,b)=>b[1].v-a[1].v);const tab=S.dtab||'sales';const lbl={day:'أمس',week:'الأسبوع الماضي',month:'الشهر الماضي'}[k];
+ const recent=tab==='sales'?cur.slice().sort((a,b)=>b.at.localeCompare(a.at)).slice(0,30).map(s=>`<tr onclick="viewSale('${s.id}')"><td>${s.no}<br><small style="color:var(--m)">${tstr(s.at).slice(11)} · ${esc(s.user)}</small></td><td style="text-align:left;color:${s.total<0?'var(--bad)':'var(--ok)'}"><b>${f2(s.total)}</b></td></tr>`).join(''):ex.slice().sort((a,b)=>b.date.localeCompare(a.date)).slice(0,30).map(e=>`<tr><td>${esc(e.name)}<br><small style="color:var(--m)">${e.date} · ${esc(e.cat)}</small></td><td style="text-align:left;color:var(--bad)"><b>${f2(e.amount)}</b></td></tr>`).join('');
+ m.innerHTML=`<div class="page" style="max-width:900px;margin:0 auto">
+ <div class="seg" style="margin-bottom:12px">${[['day','اليوم'],['week','هذا الأسبوع'],['month','هذا الشهر']].map(x=>`<button class="${k===x[0]?'on':''}" onclick="S.dk='${x[0]}';render()">${x[1]}</button>`).join('')}</div>
+ <div class="card" style="margin-bottom:10px"><small>المبيعات (شامل الضريبة)</small><b style="font-size:30px">${f2(c.tot)} ${chg(c.tot,p.tot)}</b><small>${lbl}: ${f2(p.tot)}</small>
+ ${tg?`<div style="margin-top:10px;background:#efe5d6;border-radius:6px;height:8px"><div style="width:${pct}%;background:var(--g);height:8px;border-radius:6px"></div></div><small>هدف الشهر ${f2(tg)} — تحقق ${pct}% (${f2(mTot)})</small>`:''}</div>
+ <div class="cards">
+ <div class="card"><small>عمليات البيع</small><b>${c.cnt} ${chg(c.cnt,p.cnt)}</b><small>${lbl}: ${p.cnt}</small></div>
+ <div class="card"><small>متوسط الفاتورة</small><b>${f2(c.cnt?c.tot/c.cnt:0)}</b><small>${lbl}: ${f2(p.cnt?p.tot/p.cnt:0)}</small></div>
+ <div class="card"><small>المبيعات بدون ضريبة</small><b>${f2(c.net)}</b><small>الضريبة: ${f2(c.vat)}</small></div>
+ <div class="card"><small>صافي الدخل (بعد المصروفات)</small><b style="color:${c.net-exN<0?'var(--bad)':'var(--b)'}">${f2(c.net-exN)}</b><small>المصروفات: ${f2(exN)}</small></div></div>
+ <div class="card" style="margin-bottom:10px"><small>المبلغ المحصّل</small><table style="margin-top:6px"><tr><td>شبكة</td><td style="text-align:left">${f2(c.card)}</td></tr><tr><td>نقدي</td><td style="text-align:left">${f2(c.cash)}</td></tr><tr><td><b>الإجمالي</b></td><td style="text-align:left"><b>${f2(c.cash+c.card)}</b></td></tr></table></div>
+ <div class="card" style="margin-bottom:10px"><small>الأكثر مبيعاً</small><table style="margin-top:6px"><tr><th>المنتج</th><th>الكمية</th><th>المبلغ</th></tr>${top.slice(0,S.dmore?50:5).map(([n,x])=>`<tr><td>${esc(n)}</td><td>${x.q}</td><td>${f2(x.v)}</td></tr>`).join('')||'<tr><td colspan="3">—</td></tr>'}</table>${top.length>5?`<button class="o" style="width:100%;margin-top:6px" onclick="S.dmore=!S.dmore;render()">${S.dmore?'أقل':'عرض المزيد'}</button>`:''}</div>
+ <div class="card"><div class="seg" style="margin-bottom:6px"><button class="${tab==='sales'?'on':''}" onclick="S.dtab='sales';render()">الفواتير</button><button class="${tab==='exp'?'on':''}" onclick="S.dtab='exp';render()">المصروفات</button></div><table>${recent||'<tr><td>لا يوجد</td></tr>'}</table></div></div>`}
 // ---------- invoices ----------
 async function renderInvoices(m){const d=S.invDate||today();
  const list=(await all('sales')).filter(s=>s.date===d).sort((a,b)=>b.at.localeCompare(a.at));const rets=new Set(list.filter(s=>s.refNo).map(s=>s.refNo));const allS=await all('sales');allS.filter(s=>s.refNo).forEach(s=>rets.add(s.refNo));
@@ -2658,7 +2686,7 @@ async function renderSettings(m){const st=S.settings;const pref=(await chain()).
  <div class="row"><div><label>الاسم التجاري</label><input id="s_name" value="${esc(st.name)}"></div><div><label>اسم المنشأة القانوني</label><input id="s_legal" value="${esc(st.legal)}"></div></div>
  <div class="row"><div><label>الرقم الضريبي</label><input id="s_vat" value="${esc(st.vat)}"></div><div><label>السجل التجاري / الرقم الموحد</label><input id="s_cr" value="${esc(st.cr)}"></div></div>
  <div class="row"><div><label>العنوان</label><input id="s_address" value="${esc(st.address)}"></div><div><label>الجوال</label><input id="s_phone" value="${esc(st.phone)}"></div></div>
- <label>تذييل الفاتورة</label><input id="s_footer" value="${esc(st.footer)}">
+ <label>الهدف الشهري للمبيعات</label><input id="s_target" type="number" value="${st.target||0}"><label>تذييل الفاتورة</label><input id="s_footer" value="${esc(st.footer)}">
  <label><input type="checkbox" id="s_print" style="width:auto" ${st.printAuto?'checked':''}> طباعة الإيصال تلقائياً بعد كل بيع</label>
  <button class="p" style="margin-top:10px" onclick="saveSet()">حفظ</button>
  <h2 style="margin-top:24px">المستخدمون</h2><table><tr><th>الاسم</th><th>الصلاحية</th><th>الرقم السري</th><th></th></tr>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${u.role==='admin'?'مدير':'كاشير'}</td><td>••••</td><td><button class="o" onclick="userDlg('${u.id}')">تعديل</button></td></tr>`).join('')}</table><button class="o" style="margin-top:8px" onclick="userDlg()">+ مستخدم</button>
@@ -2670,7 +2698,7 @@ async function renderSettings(m){const st=S.settings;const pref=(await chain()).
  <h2 style="margin-top:24px">الفوترة الإلكترونية (هيئة الزكاة)</h2><p style="color:var(--m)">الفواتير الحالية تحمل رمز QR المطلوب في المرحلة الأولى، ويُحفظ لكل فاتورة رقم UUID وعدّاد وسلسلة Hash جاهزة للربط. الربط مع منصة فاتورة (المرحلة الثانية) يُفعَّل لاحقاً. الفواتير المعلّقة للإرسال: <b id="zp">…</b></p></div>`;
  $('#rf').onchange=restore;if($('#syOk'))$('#syOk').onclick=async()=>{try{await Sync.login($('#sy_e').value.trim(),$('#sy_p').value);toast('تم الاتصال');setTimeout(render,500)}catch(e){toast('فشل الدخول: '+e.code)}};$('#zp').textContent=(await all('sales')).filter(s=>s.zatca==='pending').length}
 async function savePref(){const v=$('#s_pref').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!v){toast('أدخل حرفاً');return}const ch=await chain();ch.prefix=v;await kv('chain',ch);await kv('devPrefix',v);toast('تم')}
-async function saveSet(){Object.assign(S.settings,{name:$('#s_name').value,legal:$('#s_legal').value,vat:$('#s_vat').value.trim(),cr:$('#s_cr').value,address:$('#s_address').value,phone:$('#s_phone').value,footer:$('#s_footer').value,printAuto:$('#s_print').checked});if(!/^3\d{13}3$/.test(S.settings.vat))toast('تنبيه: الرقم الضريبي يجب أن يكون 15 رقماً يبدأ وينتهي بـ 3');else toast('تم الحفظ');await saveSettings()}
+async function saveSet(){Object.assign(S.settings,{name:$('#s_name').value,legal:$('#s_legal').value,vat:$('#s_vat').value.trim(),cr:$('#s_cr').value,address:$('#s_address').value,phone:$('#s_phone').value,footer:$('#s_footer').value,printAuto:$('#s_print').checked,target:+$('#s_target').value||0});if(!/^3\d{13}3$/.test(S.settings.vat))toast('تنبيه: الرقم الضريبي يجب أن يكون 15 رقماً يبدأ وينتهي بـ 3');else toast('تم الحفظ');await saveSettings()}
 async function userDlg(id){const u=id?await get('users',id):{id:'u'+uid(),name:'',pin:'',role:'cashier'};modal(`<h3>${id?'تعديل مستخدم':'مستخدم جديد'}</h3><label>الاسم</label><input id="un" value="${esc(u.name)}"><label>الرقم السري (4–6 أرقام)</label><input id="up" inputmode="numeric" value="${esc(u.pin)}"><label>الصلاحية</label><select id="ur"><option value="cashier" ${u.role==='cashier'?'selected':''}>كاشير</option><option value="admin" ${u.role==='admin'?'selected':''}>مدير</option></select><div class="row" style="margin-top:12px">${id&&id!==S.user.id?`<button class="d" onclick="delUser('${id}')">حذف</button>`:''}<button class="p" id="uOk">حفظ</button></div>`);
  $('#uOk').onclick=async()=>{const p=$('#up').value.trim();if(!/^\d{4,6}$/.test(p)){toast('الرقم السري 4–6 أرقام');return}const us=await all('users');if(us.some(x=>x.pin===p&&x.id!==u.id)){toast('الرقم السري مستخدم');return}if(u.id===S.user.id&&$('#ur').value!=='admin'){toast('لا يمكن إزالة صلاحية المدير عن نفسك');return}await put('users',{...u,name:$('#un').value.trim()||'مستخدم',pin:p,role:$('#ur').value});closeModal();render()}}
 function delUser(id){confirmBox('حذف المستخدم؟',async()=>{await del('users',id);closeModal();render()})}
