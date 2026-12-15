@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "pos/src.html"
+        ],
+        "createdAt": "2026-12-03T09:16:55.979Z",
+        "reason": "Brand palette: warm paper canvas derived from Shahi Qamra's own cream #F6EFE4 (user's logo/sticker files), codified in DESIGN.md"
+      }
+    ]
+  }
+}

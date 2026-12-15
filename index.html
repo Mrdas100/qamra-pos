@@ -2570,7 +2570,7 @@ function payDlg(){if(!S.shift){openShiftDlg();return}const t=totals();
  else{pm.innerHTML=`<label>نقدي</label><input id="sc" type="number" inputmode="decimal" value="0"><label>شبكة</label><input id="sk" type="number" value="${f2(t.total)}" disabled>`;$('#sc').oninput=()=>{$('#sk').value=f2(Math.max(0,t.total-(+$('#sc').value||0)))}}};
  document.querySelectorAll('#mbox .seg button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('#mbox .seg button').forEach(x=>x.classList.toggle('on',x===b));draw()});draw();
  $('#payOk').onclick=async()=>{let pay;if(mode==='cash'){const rcv=+$('#rcv').value||0;if(rcv<t.total-0.001){toast('المبلغ المستلم أقل من الإجمالي');return}pay={cash:t.total,card:0,received:r2(rcv),change:r2(rcv-t.total)}}else if(mode==='card')pay={cash:0,card:t.total};else{const c=Math.min(t.total,Math.max(0,+$('#sc').value||0));pay={cash:r2(c),card:r2(t.total-c)}}
-  $('#payOk').disabled=true;const sale=await createSale(pay,mode);closeModal();clearCart();toast('تم البيع — '+sale.no);if(S.settings.printAuto)printSale(sale)}
+  $('#payOk').disabled=true;const sale=await createSale(pay,mode);closeModal();clearCart();toast('تم البيع — '+sale.no);if(S.settings.printAuto)printSale(sale,true);else if((sale.pay.cash||0)>0&&prCfg().mode==='rawbt'&&prCfg().drawer)sendRawBT(new Uint8Array([0x1B,0x40,0x1B,0x70,0x00,0x19,0xFA]))}
 }
 async function createSale(pay,mode,base){
  const st=S.settings;const now=new Date();const isRet=!!base;
@@ -2595,7 +2595,37 @@ function receiptHTML(s){const st=S.settings;const ret=s.type==='return';
  ${s.pay.cash?`<tr><td>نقدي</td><td style="text-align:left">${f2(Math.abs(s.pay.cash))}</td></tr>`:''}${s.pay.card?`<tr><td>شبكة</td><td style="text-align:left">${f2(Math.abs(s.pay.card))}</td></tr>`:''}${s.pay.change?`<tr><td>المستلم / الباقي</td><td style="text-align:left">${f2(s.pay.received)} / ${f2(s.pay.change)}</td></tr>`:''}</table>
  ${s.note?`<div>ملاحظة: ${esc(s.note)}</div>`:''}<hr><div class="c q">${qrSvg(s.qr)}</div><div class="c">${esc(st.footer)}</div></div>`}
 function printHTML(h){$('#printArea').innerHTML=h;setTimeout(()=>window.print(),60)}
-function printSale(s){printHTML(receiptHTML(s))}
+// ---------- direct thermal printing (ESC/POS raster via RawBT) ----------
+function prCfg(){try{return Object.assign({mode:'browser',drawer:true,width:576},JSON.parse(localStorage.getItem('qp_print')||'{}'))}catch(e){return{mode:'browser',drawer:true,width:576}}}
+function setPrCfg(c){try{localStorage.setItem('qp_print',JSON.stringify(c))}catch(e){}}
+// doc rows: {c:text,b:bold,sz} centered | {r:right,l:left,b} pair | {item:[name,qty,amt]} | {hr:1} | {qr:text} | {gap:px}
+function drawDoc(rows){const W=prCfg().width,P=8,F="Tahoma,'Noto Naskh Arabic','Noto Sans Arabic',Arial,sans-serif";const c=document.createElement('canvas');c.width=W;c.height=4000;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,W,4000);x.fillStyle='#000';x.direction='rtl';let y=P;
+ const font=(sz,b)=>x.font=`${b?'bold ':''}${sz}px ${F}`;
+ const wrap=(t,maxW)=>{const w=String(t).split(' ');const out=[];let cur='';w.forEach(word=>{const tst=cur?cur+' '+word:word;if(x.measureText(tst).width>maxW&&cur){out.push(cur);cur=word}else cur=tst});if(cur)out.push(cur);return out.length?out:['']};
+ for(const r of rows){
+  if(r.gap){y+=r.gap;continue}
+  if(r.hr){x.fillRect(P,y+6,W-2*P,2);y+=16;continue}
+  if(r.qr){const q=qrcode(0,'M');q.addData(r.qr);q.make();const n=q.getModuleCount();const cs=Math.floor(260/n);const sz=cs*n;x.save();x.translate((W-sz)/2,y);for(let i=0;i<n;i++)for(let j=0;j<n;j++)if(q.isDark(i,j))x.fillRect(j*cs,i*cs,cs,cs);x.restore();y+=sz+10;continue}
+  if(r.c!==undefined){const sz=r.sz||24;font(sz,r.b);x.textAlign='center';for(const ln of wrap(r.c,W-2*P)){x.fillText(ln,W/2,y+sz);y+=sz+6}continue}
+  if(r.item){const [n,q,a]=r.item;const sz=22;font(sz,0);x.textAlign='left';x.fillText(a,P,y+sz);x.textAlign='center';x.fillText(String(q),P+130,y+sz);x.textAlign='right';const ls=wrap(n,W-2*P-180);ls.forEach((ln,i)=>{x.fillText(ln,W-P,y+sz);y+=sz+6});if(r.note){font(18,0);x.fillText(r.note,W-P,y+18);y+=24}continue}
+  if(r.r!==undefined){const sz=r.sz||22;font(sz,r.b);x.textAlign='right';x.fillText(r.r,W-P,y+sz);x.textAlign='left';const ltr=/^[\x00-\x7F]*$/.test(String(r.l??''));if(ltr)x.direction='ltr';x.fillText(r.l??'',P,y+sz);x.direction='rtl';y+=sz+8;continue}
+ }
+ y+=P;const o=document.createElement('canvas');o.width=W;o.height=Math.ceil(y);o.getContext('2d').drawImage(c,0,0);return o}
+function canvasToEscpos(cv,{drawer,cut=true}){const W=cv.width,H=cv.height,bw=Math.ceil(W/8);const d=cv.getContext('2d').getImageData(0,0,W,H).data;const out=[0x1B,0x40];
+ if(drawer)out.push(0x1B,0x70,0x00,0x19,0xFA);
+ for(let y0=0;y0<H;y0+=255){const h=Math.min(255,H-y0);out.push(0x1D,0x76,0x30,0x00,bw&255,bw>>8,h&255,h>>8);for(let y=y0;y<y0+h;y++)for(let b=0;b<bw;b++){let v=0;for(let k=0;k<8;k++){const xx=b*8+k;if(xx<W){const i=(y*W+xx)*4;if((d[i]+d[i+1]+d[i+2])/3<140)v|=0x80>>k}}out.push(v)}}
+ out.push(0x0A,0x0A,0x0A,0x0A);if(cut)out.push(0x1D,0x56,0x42,0x00);return new Uint8Array(out)}
+function sendRawBT(bytes){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.fromCharCode.apply(null,bytes.subarray(i,i+8192));const b64=btoa(s);
+ const intent='intent:base64,'+b64+'#Intent;scheme=rawbt;package=ru.a402d.rawbtprinter;end;';
+ if(/android/i.test(navigator.userAgent))location.href=intent;else location.href='rawbt:base64,'+b64}
+function printDoc(rows,html,opts={}){const cfg=prCfg();if(cfg.mode==='rawbt'){try{sendRawBT(canvasToEscpos(drawDoc(rows),{drawer:!!opts.drawer&&cfg.drawer}))}catch(e){toast('تعذّرت الطباعة المباشرة: '+e.message)}}else printHTML(html)}
+function receiptRows(s){const st=S.settings,ret=s.type==='return',A=v=>f2(Math.abs(v));const R=[{c:st.name,b:1,sz:34},{c:st.legal,sz:20},{c:st.address,sz:20}];if(st.phone)R.push({c:st.phone,sz:20});R.push({c:'الرقم الضريبي: '+st.vat,sz:20});if(st.cr)R.push({c:'س.ت: '+st.cr,sz:20});
+ R.push({hr:1},{c:ret?'إشعار دائن (مرتجع)':'فاتورة ضريبية مبسطة',b:1,sz:26},{c:'Simplified Tax Invoice',sz:18},{hr:1},{r:'رقم الفاتورة',l:s.no},{r:'التاريخ',l:tstr(s.at)},{r:'الكاشير',l:s.user+' · '+s.orderType});if(s.refNo)R.push({r:'للفاتورة',l:s.refNo});R.push({hr:1},{item:['الصنف','ك','المبلغ']},{hr:1});
+ s.lines.forEach(l=>R.push({item:[l.name,l.qty,f2(l.price*l.qty)],note:l.note||''}));R.push({hr:1},{r:'المجموع',l:A(s.gross)});if(s.disc)R.push({r:'الخصم',l:'-'+A(s.disc)});
+ R.push({r:'الإجمالي غير شامل الضريبة',l:A(s.net)},{r:'ضريبة القيمة المضافة 15%',l:A(s.vat)},{r:'الإجمالي شامل الضريبة',l:A(s.total)+' ر.س',b:1,sz:28});
+ if(s.pay.cash)R.push({r:'نقدي',l:A(s.pay.cash)});if(s.pay.card)R.push({r:'شبكة',l:A(s.pay.card)});if(s.pay.change)R.push({r:'المستلم / الباقي',l:f2(s.pay.received)+' / '+f2(s.pay.change)});if(s.note)R.push({c:'ملاحظة: '+s.note,sz:20});
+ R.push({hr:1},{qr:s.qr},{c:st.footer,sz:22});return R}
+function printSale(s,first){printDoc(receiptRows(s),receiptHTML(s),{drawer:first&&s.type==='sale'&&(s.pay.cash||0)>0})}
 
 
 // ---------- owner dashboard ----------
@@ -2649,7 +2679,9 @@ async function shiftHistory(){const l=(await all('shifts')).filter(s=>s.closedAt
 async function closeShiftDlg(){const o=await shiftSummary(S.shift);modal(`<h3>إقفال الوردية</h3><p>النقد المتوقع في الدرج: <b>${f2(o.expected)}</b></p><label>النقد الفعلي بعد العد</label><input id="cc" type="number" inputmode="decimal"><div id="df" style="margin-top:8px"></div><button class="d" style="width:100%;margin-top:12px" id="csOk">إقفال وطباعة التقرير</button>`);
  $('#cc').oninput=()=>{const d=r2((+$('#cc').value||0)-o.expected);$('#df').innerHTML=`الفرق: <b style="color:${d<0?'var(--bad)':'var(--ok)'}">${f2(d)}</b>`};
  $('#csOk').onclick=async()=>{if($('#cc').value===''){toast('أدخل النقد الفعلي');return}const cur=await get('shifts',S.shift.id);if(cur&&cur.closedAt){closeModal();await refreshShift();toast('الوردية أُقفلت من جهاز آخر');render();return}const sh={...S.shift,closedAt:new Date().toISOString(),closedBy:S.user.name,counted:r2(+$('#cc').value),sum:o};sh.diff=r2(sh.counted-o.expected);await put('shifts',sh);S.shift=null;closeModal();printZ(sh.id);toast('تم إقفال الوردية');render()}}
-async function printZ(id){const s=await get('shifts',id);const o=s.sum;printHTML(`<div class="rc"><div class="c"><h4>${esc(S.settings.name)}</h4><b>تقرير إقفال وردية (Z)</b></div><hr><div>فتح: ${tstr(s.openedAt)} — ${esc(s.openedBy)}</div><div>إقفال: ${tstr(s.closedAt)} — ${esc(s.closedBy)}</div><hr><table>${[['عدد الفواتير',o.count],['المرتجعات',o.returns],['إجمالي المبيعات',f2(o.total)],['منها ضريبة',f2(o.vat)],['الخصومات',f2(o.disc)],['نقدي',f2(o.cash)],['شبكة',f2(o.card)],['مصروفات من الدرج',f2(o.exp)],['النقد الافتتاحي',f2(s.opening)],['النقد المتوقع',f2(o.expected)],['النقد الفعلي',f2(s.counted)],['الفرق',f2(s.diff)]].map(x=>`<tr><td>${x[0]}</td><td style="text-align:left">${x[1]}</td></tr>`).join('')}</table></div>`)}
+async function printZ(id){const s=await get('shifts',id);const o=s.sum;const items=[['عدد الفواتير',o.count],['المرتجعات',o.returns],['إجمالي المبيعات',f2(o.total)],['منها ضريبة',f2(o.vat)],['الخصومات',f2(o.disc)],['نقدي',f2(o.cash)],['شبكة',f2(o.card)],['مصروفات من الدرج',f2(o.exp)],['النقد الافتتاحي',f2(s.opening)],['النقد المتوقع',f2(o.expected)],['النقد الفعلي',f2(s.counted)],['الفرق',f2(s.diff)]];
+ const rows=[{c:S.settings.name,b:1,sz:30},{c:'تقرير إقفال وردية (Z)',b:1,sz:24},{hr:1},{r:'فتح',l:tstr(s.openedAt)+' — '+s.openedBy},{r:'إقفال',l:tstr(s.closedAt)+' — '+s.closedBy},{hr:1},...items.map(x=>({r:x[0],l:String(x[1])}))];
+ printDoc(rows,`<div class="rc"><div class="c"><h4>${esc(S.settings.name)}</h4><b>تقرير إقفال وردية (Z)</b></div><hr><div>فتح: ${tstr(s.openedAt)} — ${esc(s.openedBy)}</div><div>إقفال: ${tstr(s.closedAt)} — ${esc(s.closedBy)}</div><hr><table>${items.map(x=>`<tr><td>${x[0]}</td><td style="text-align:left">${x[1]}</td></tr>`).join('')}</table></div>`)}
 
 // ---------- expenses ----------
 const EXP_CATS=['مشتريات مواد','رواتب','إيجار','كهرباء ومياه','إنترنت واتصالات','صيانة','رسوم حكومية','تسويق','نثريات','أخرى'];
@@ -2708,7 +2740,7 @@ async function renCat(id,n){const c=S.cats.find(x=>x.id===id);c.name=n;await put
 async function mvCat(i,d){const j=i+d;if(j<0||j>=S.cats.length)return;[S.cats[i],S.cats[j]]=[S.cats[j],S.cats[i]];for(let k=0;k<S.cats.length;k++){S.cats[k].order=k;await put('cats',S.cats[k])}await reloadCatalog();window._drawCats()}
 
 // ---------- settings ----------
-async function renderSettings(m){const st=S.settings;const pref=(await chain()).prefix;const users=await all('users');const lastB=await kv('lastBackup');
+async function renderSettings(m){const st=S.settings;const prc=prCfg();const pref=(await chain()).prefix;const users=await all('users');const lastB=await kv('lastBackup');
  m.innerHTML=`<div class="page" style="max-width:760px"><h2>بيانات المنشأة (تظهر في الفاتورة)</h2>
  <div class="row"><div><label>الاسم التجاري</label><input id="s_name" value="${esc(st.name)}"></div><div><label>اسم المنشأة القانوني</label><input id="s_legal" value="${esc(st.legal)}"></div></div>
  <div class="row"><div><label>الرقم الضريبي</label><input id="s_vat" value="${esc(st.vat)}"></div><div><label>السجل التجاري / الرقم الموحد</label><input id="s_cr" value="${esc(st.cr)}"></div></div>
@@ -2716,6 +2748,10 @@ async function renderSettings(m){const st=S.settings;const pref=(await chain()).
  <label>الهدف الشهري للمبيعات</label><input id="s_target" type="number" value="${st.target||0}"><label>تذييل الفاتورة</label><input id="s_footer" value="${esc(st.footer)}">
  <label><input type="checkbox" id="s_print" style="width:auto" ${st.printAuto?'checked':''}> طباعة الإيصال تلقائياً بعد كل بيع</label>
  <button class="p" style="margin-top:10px" onclick="saveSet()">حفظ</button>
+ <h2 style="margin-top:24px">الطابعة (لهذا الجهاز)</h2>
+ <label>طريقة الطباعة</label><select id="pr_mode"><option value="browser" ${prc.mode==='browser'?'selected':''}>نافذة طباعة المتصفح</option><option value="rawbt" ${prc.mode==='rawbt'?'selected':''}>طباعة مباشرة — RawBT (أندرويد)</option></select>
+ <label><input type="checkbox" id="pr_drawer" style="width:auto" ${prc.drawer?'checked':''}> فتح درج الكاش تلقائياً مع الدفع النقدي (الدرج موصول بالطابعة)</label>
+ <div class="row" style="margin-top:10px"><button class="o" onclick="savePr()">حفظ إعداد الطابعة</button><button class="o" onclick="savePr();testPrint()">طباعة تجربة</button><button class="o" onclick="savePr();sendRawBT(new Uint8Array([0x1B,0x40,0x1B,0x70,0x00,0x19,0xFA]))">فتح الدرج</button></div>
  <h2 style="margin-top:24px">المستخدمون</h2><table><tr><th>الاسم</th><th>الصلاحية</th><th>الرقم السري</th><th></th></tr>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${u.role==='admin'?'مدير':'كاشير'}</td><td>••••</td><td><button class="o" onclick="userDlg('${u.id}')">تعديل</button></td></tr>`).join('')}</table><button class="o" style="margin-top:8px" onclick="userDlg()">+ مستخدم</button>
  <h2 style="margin-top:24px">المزامنة السحابية</h2><p style="color:var(--m)">تربط كل الأجهزة (الكاشير وجوالك) على نفس البيانات. الحالة: <b>${Sync.user?'متصل — '+esc(Sync.user.email):FB_CONFIG&&FB_CONFIG.apiKey?'غير مسجّل':'غير مفعّلة'}</b> · رمز هذا الجهاز: ${DEV}</p>
  ${FB_CONFIG&&FB_CONFIG.apiKey?(Sync.user?`<div class="row"><button class="o" onclick="Sync.uploadAll().then(()=>toast('تم رفع كل البيانات'))">رفع كل بيانات هذا الجهاز</button><button class="o" onclick="Sync.logout().then(render)">تسجيل خروج المزامنة</button></div>`:`<div class="row"><input id="sy_e" type="email" placeholder="إيميل المزامنة"><input id="sy_p" type="password" placeholder="كلمة المرور"><button class="p" style="flex:0" id="syOk">دخول</button></div>`):''}
@@ -2724,6 +2760,8 @@ async function renderSettings(m){const st=S.settings;const pref=(await chain()).
  <div class="row"><button class="g" onclick="backup()">تنزيل نسخة احتياطية</button><button class="o" onclick="$('#rf').click()">استرجاع نسخة</button></div><input type="file" id="rf" accept=".json" class="hide">
  <h2 style="margin-top:24px">الفوترة الإلكترونية (هيئة الزكاة)</h2><p style="color:var(--m)">الفواتير الحالية تحمل رمز QR المطلوب في المرحلة الأولى، ويُحفظ لكل فاتورة رقم UUID وعدّاد وسلسلة Hash جاهزة للربط. الربط مع منصة فاتورة (المرحلة الثانية) يُفعَّل لاحقاً. الفواتير المعلّقة للإرسال: <b id="zp">…</b></p></div>`;
  $('#rf').onchange=restore;if($('#syOk'))$('#syOk').onclick=async()=>{try{await Sync.login($('#sy_e').value.trim(),$('#sy_p').value);toast('تم الاتصال');setTimeout(render,500)}catch(e){toast('فشل الدخول: '+e.code)}};$('#zp').textContent=(await all('sales')).filter(s=>s.zatca==='pending').length}
+function savePr(){setPrCfg({...prCfg(),mode:$('#pr_mode').value,drawer:$('#pr_drawer').checked});toast('تم حفظ إعداد الطابعة')}
+function testPrint(){const st=S.settings;printDoc([{c:st.name,b:1,sz:34},{c:'طباعة تجربة ✓',sz:24},{hr:1},{r:'شاهي كرك',l:'14.00'},{r:'سمبوسة جبن',l:'12.00'},{hr:1},{r:'الإجمالي',l:'26.00 ر.س',b:1,sz:28},{qr:'qamra-pos test'},{c:tstr(new Date()),sz:20}],`<div class="rc"><div class="c"><h4>${esc(st.name)}</h4>طباعة تجربة</div></div>`)}
 async function savePref(){const v=$('#s_pref').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!v){toast('أدخل حرفاً');return}const ch=await chain();ch.prefix=v;await kv('chain',ch);await kv('devPrefix',v);toast('تم')}
 async function saveSet(){Object.assign(S.settings,{name:$('#s_name').value,legal:$('#s_legal').value,vat:$('#s_vat').value.trim(),cr:$('#s_cr').value,address:$('#s_address').value,phone:$('#s_phone').value,footer:$('#s_footer').value,printAuto:$('#s_print').checked,target:+$('#s_target').value||0});if(!/^3\d{13}3$/.test(S.settings.vat))toast('تنبيه: الرقم الضريبي يجب أن يكون 15 رقماً يبدأ وينتهي بـ 3');else toast('تم الحفظ');await saveSettings()}
 async function userDlg(id){const u=id?await get('users',id):{id:'u'+uid(),name:'',pin:'',role:'cashier'};modal(`<h3>${id?'تعديل مستخدم':'مستخدم جديد'}</h3><label>الاسم</label><input id="un" value="${esc(u.name)}"><label>الرقم السري (4–6 أرقام)</label><input id="up" inputmode="numeric" value="${esc(u.pin)}"><label>الصلاحية</label><select id="ur"><option value="cashier" ${u.role==='cashier'?'selected':''}>كاشير</option><option value="admin" ${u.role==='admin'?'selected':''}>مدير</option></select><div class="row" style="margin-top:12px">${id&&id!==S.user.id?`<button class="d" onclick="delUser('${id}')">حذف</button>`:''}<button class="p" id="uOk">حفظ</button></div>`);
