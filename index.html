@@ -2507,9 +2507,10 @@ const Sync={fs:null,auth:null,user:null,unsubs:[],ready:false,
   try{await this.fs.enablePersistence({synchronizeTabs:true})}catch(e){}
   this.auth.onAuthStateChanged(u=>{this.user=u;this.unsubs.forEach(f=>f());this.unsubs=[];if(u){this.ready=true;this.st('متصل: '+u.email,'🟢');this.listen();this.flush()}else{this.ready=false;this.st('سجّل دخول المزامنة من الإعدادات','🔴')}})},
  clean(v){return JSON.parse(JSON.stringify(v))},
- async push(store,v){const q=(await kv('outbox'))||{};q[store+'/'+v.id]=this.clean(v);await kv('outbox',q);this.flush()},
+ _lk:Promise.resolve(),ob(fn){const r=this._lk.then(fn);this._lk=r.catch(()=>{});return r},
+ async push(store,v){const c=this.clean(v);await this.ob(async()=>{const q=(await kv('outbox'))||{};q[store+'/'+v.id]=c;await kv('outbox',q)});this.flush()},
  async flush(){if(!this.ready||this._fl)return;this._fl=true;try{const q=(await kv('outbox'))||{};const keys=Object.keys(q);for(let i=0;i<keys.length;i+=400){const b=this.fs.batch();keys.slice(i,i+400).forEach(k=>{const [st,id]=k.split('/');b.set(this.fs.collection(st).doc(id),q[k])});await b.commit()}
-  const q2=(await kv('outbox'))||{};keys.forEach(k=>{if(q2[k]&&q2[k]._u===q[k]._u)delete q2[k]});await kv('outbox',q2);if(Object.keys(q2).length)setTimeout(()=>{this._fl=false;this.flush()},500)}catch(e){console.warn('sync',e);this.st('خطأ مزامنة: '+e.message,'🟠');setTimeout(()=>{this._fl=false;this.flush()},15000);return}this._fl=false},
+  const q2=await this.ob(async()=>{const q2=(await kv('outbox'))||{};keys.forEach(k=>{if(q2[k]&&q2[k]._u===q[k]._u)delete q2[k]});await kv('outbox',q2);return q2});if(Object.keys(q2).length)setTimeout(()=>{this._fl=false;this.flush()},500)}catch(e){console.warn('sync',e);this.st('خطأ مزامنة: '+e.message,'🟠');setTimeout(()=>{this._fl=false;this.flush()},15000);return}this._fl=false},
  listen(){const since=async s=>((await kv('since'))||{})[s]||0;
   [...SYNC,'meta'].forEach(async st=>{const t=await since(st);const un=this.fs.collection(st).where('_u','>',t).onSnapshot(async snap=>{let mx=t,touched=false;for(const ch of snap.docChanges()){const r=ch.doc.data();if(r._u>mx)mx=r._u;
     if(st==='meta'){if(r.id==='settings'){const loc=(await kv('settingsU'))||0;if(r._u>loc){const{_u,id,...rest}=r;S.settings={...S.settings,...rest};await kv('settings',S.settings);await kv('settingsU',r._u);touched=true}}continue}
@@ -2518,7 +2519,7 @@ const Sync={fs:null,auth:null,user:null,unsubs:[],ready:false,
    if(touched){if(st==='cats'||st==='products')await reloadCatalog();if(st==='shifts'){await refreshShift();if(S.user&&S.page==='pos'){$('#who').textContent=S.user.name+(S.shift?' · وردية مفتوحة':' · لا توجد وردية');if(S.shift&&!$('#modal').classList.contains('hide')&&$('#osOk'))closeModal()}}if(S.user&&!['pos'].includes(S.page))render();else if(S.user&&S.page==='pos'&&(st==='cats'||st==='products')){drawCats&&$('#cats')&&(drawCats(),drawGrid())}}},e=>this.st('خطأ مزامنة: '+e.message,'🟠'));this.unsubs.push(un)})},
  async login(email,pw){await this.auth.signInWithEmailAndPassword(email,pw)},
  async logout(){await this.auth.signOut()},
- async uploadAll(){const q=(await kv('outbox'))||{};for(const st of SYNC){for(const r of await P(tx(st).getAll())){if(!r._u)r._u=Date.now();q[st+'/'+r.id]=this.clean(r)}}q['meta/settings']=this.clean({id:'settings',...S.settings,_u:Date.now()});await kv('outbox',q);await this.flush()}
+ async uploadAll(){const q=(await kv('outbox'))||{};for(const st of SYNC){for(const r of await P(tx(st).getAll())){if(!r._u)r._u=Date.now();q[st+'/'+r.id]=this.clean(r)}}q['meta/settings']=this.clean({id:'settings',...S.settings,_u:Date.now()});await this.ob(async()=>{const q0=(await kv('outbox'))||{};await kv('outbox',{...q0,...q})});await this.flush()}
 };
 
 // ---------- login ----------
