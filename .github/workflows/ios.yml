@@ -1,0 +1,42 @@
+name: Build iOS IPA
+on:
+  workflow_dispatch:
+  push:
+    paths: ['ios-app/**', '.github/workflows/ios.yml']
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Install & sync
+        working-directory: ios-app
+        run: |
+          npm install
+          npx cap sync ios
+      - name: Build (unsigned)
+        working-directory: ios-app/ios/App
+        run: |
+          ls /Applications | grep Xcode
+          xcodebuild -version
+          set -o pipefail
+          xcodebuild -project App.xcodeproj -scheme App -configuration Release \
+            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            -skipPackagePluginValidation build 2>&1 | tail -80
+          mkdir -p Payload && cp -R build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -qry QamraPOS-unsigned.ipa Payload
+          ls -la QamraPOS-unsigned.ipa
+      - name: Publish to ipa branch
+        run: |
+          cp ios-app/ios/App/QamraPOS-unsigned.ipa /tmp/
+          git config user.name ci && git config user.email ci@users.noreply.github.com
+          git checkout --orphan ipa
+          git rm -rqf .
+          cp /tmp/QamraPOS-unsigned.ipa .
+          git add QamraPOS-unsigned.ipa
+          git commit -qm "IPA ${GITHUB_SHA::7}"
+          git push -f origin ipa
