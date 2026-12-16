@@ -16,6 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: warm, quiet café counter. IDEA: a menu printed on fine paper with one burgundy stamp. PICTURE: product photos + big numbers. COLOUR/TYPE: DESIGN.md (shahi-qamra). LAYOUT: grid left, receipt-like cart right. */
+.callbox{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--b);color:#fff;border-radius:16px;padding:14px 16px;margin-bottom:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:pulse 1.2s ease-in-out 3}.callbox b{font-size:20px;display:block}.callbox small{opacity:.8}.callbox button.p{background:var(--g)!important;color:var(--b)!important;min-width:72px;font-weight:700}#calls{position:fixed;top:calc(env(safe-area-inset-top) + 70px);left:12px;right:12px;z-index:80;max-width:520px;margin:0 auto}@keyframes pulse{50%{transform:scale(1.03)}}
 .badge{background:var(--bad);color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;margin-inline-start:4px}.ordgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.ord table td{padding:6px 4px}
 :root{--b:#5C1A28;--b2:#4A1520;--bs:#F3E7E4;--g:#C79A5A;--gs:#F5EBDD;--c:#FAF7F2;--w:#fff;--sunk:#F2ECE3;--t:#21161A;--m:#7A6D66;--f:#A89C94;--ok:#1E7A4C;--oks:#E4F3EA;--bad:#B3261E;--bads:#FBE9E7;--line:#ECE4D8;--r:12px;--rc:16px;--rs:22px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -2506,7 +2507,7 @@ const Sync={fs:null,auth:null,user:null,unsubs:[],ready:false,
   try{const V='https://www.gstatic.com/firebasejs/10.12.2/';await this.load(V+'firebase-app-compat.js');await this.load(V+'firebase-auth-compat.js');await this.load(V+'firebase-firestore-compat.js')}catch(e){this.st('لا يوجد اتصال — يعمل محلياً','🟠');return}
   firebase.initializeApp(FB_CONFIG);this.auth=firebase.auth();this.fs=firebase.firestore();
   try{await this.fs.enablePersistence({synchronizeTabs:true})}catch(e){}
-  this.auth.onAuthStateChanged(u=>{this.user=u;this.unsubs.forEach(f=>f());this.unsubs=[];if(u){this.ready=true;this.st('متصل: '+u.email,'🟢');this.listen();listenOrders();this.flush()}else{this.ready=false;this.st('سجّل دخول المزامنة من الإعدادات','🔴')}})},
+  this.auth.onAuthStateChanged(u=>{this.user=u;this.unsubs.forEach(f=>f());this.unsubs=[];if(u){this.ready=true;this.st('متصل: '+u.email,'🟢');this.listen();listenOrders();listenCalls();this.flush()}else{this.ready=false;this.st('سجّل دخول المزامنة من الإعدادات','🔴')}})},
  clean(v){return JSON.parse(JSON.stringify(v))},
  _lk:Promise.resolve(),ob(fn){const r=this._lk.then(fn);this._lk=r.catch(()=>{});return r},
  async push(store,v){const c=this.clean(v);await this.ob(async()=>{const q=(await kv('outbox'))||{};q[store+'/'+v.id]=c;await kv('outbox',q)});this.flush()},
@@ -2543,7 +2544,15 @@ function drawNav(){const n=(S.orders||[]).length;$('#nav').innerHTML=PAGES.filte
 
 // ---------- table orders ----------
 S.orders=[];
-function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[0,0.25].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.25,a.currentTime+t);g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+t+0.2);o.start(a.currentTime+t);o.stop(a.currentTime+t+0.22)})}catch(e){}}
+let AC=null;function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==='suspended')AC.resume();return AC}
+document.addEventListener('pointerdown',()=>ac(),{passive:true});
+function chime(){const a=ac();if(!a)return;const notes=[659,784,988,784,659,784,988,1175];notes.forEach((f,i)=>{const t=a.currentTime+i*0.4;const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.35,t+0.03);g.gain.exponentialRampToValueAtTime(0.0001,t+0.55);o.start(t);o.stop(t+0.6)})}
+function beep(){try{const a=ac();if(!a)return;[0,0.25].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.25,a.currentTime+t);g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+t+0.2);o.start(a.currentTime+t);o.stop(a.currentTime+t+0.22)})}catch(e){}}
+S.calls=[];
+function listenCalls(){if(!Sync.fs)return;const un=Sync.fs.collection('calls').where('status','==','new').onSnapshot(snap=>{const prev=new Set(S.calls.map(c=>c.id));S.calls=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.ts||0)-(b.ts||0));if(S.calls.some(c=>!prev.has(c.id)))chime();drawCalls()},e=>console.warn('calls',e));Sync.unsubs.push(un)}
+function drawCalls(){let el=$('#calls');if(!el){el=document.createElement('div');el.id='calls';document.body.appendChild(el)}
+ el.innerHTML=S.calls.map(c=>`<div class="callbox"><div><b>🔔 طاولة ${esc(String(c.table))} تحتاج مساعدة</b><small>${c.ts?tstr(new Date(c.ts)).slice(11):''}</small></div><button class="p" onclick="callDone('${c.id}')">تم</button></div>`).join('')}
+async function callDone(id){try{await Sync.fs.collection('calls').doc(id).update({status:'done',by:S.user?S.user.name:'',done:Date.now()})}catch(e){toast(e.message)}}
 function listenOrders(){if(!Sync.fs)return;const un=Sync.fs.collection('orders').where('status','==','new').onSnapshot(snap=>{const prev=new Set(S.orders.map(o=>o.id));S.orders=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.ts||0)-(b.ts||0));const fresh=S.orders.filter(o=>!prev.has(o.id));if(fresh.length&&S.user){beep();toast('طلب جديد من طاولة '+fresh.map(o=>o.table).join('، '))}if(S.user){drawNav();if(S.page==='orders')render()}},e=>console.warn('orders',e));Sync.unsubs.push(un)}
 async function renderOrders(m){const l=S.orders||[];
  m.innerHTML=`<div class="page"><h2>طلبات الطاولات</h2>${!Sync.ready?'<p style="color:var(--bad)">سجّل دخول المزامنة من الإعدادات لاستقبال الطلبات</p>':''}${l.length?`<div class="ordgrid">${l.map(o=>`<div class="card ord"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:22px">طاولة ${esc(String(o.table))}</b><small>${o.ts?tstr(new Date(o.ts)).slice(11):''}</small></div>${o.name?`<small>${esc(o.name)}</small>`:''}
@@ -2557,6 +2566,7 @@ async function acceptOrder(id){const o=S.orders.find(x=>x.id===id);if(!o)return;
  try{await Sync.fs.collection('orders').doc(id).update({status:'accepted',by:S.user.name,acc:Date.now()})}catch(e){toast('تعذّر تحديث الطلب: '+e.message)}
  if(miss)toast(miss+' صنف غير موجود في المنتجات');go('pos')}
 async function rejectOrder(id){confirmBox('رفض هذا الطلب؟',async()=>{try{await Sync.fs.collection('orders').doc(id).update({status:'rejected',by:S.user.name,acc:Date.now()})}catch(e){toast(e.message)}})}
+async function saveMenuPub(){S.settings.loyaltyUrl=$('#s_loy').value.trim();S.settings.loyaltyText=$('#s_loyT').value.trim();await saveSettings();if(!Sync.ready){toast('سجّل دخول المزامنة أولاً');return}try{await Sync.fs.collection('public').doc('menu').set({loyaltyUrl:S.settings.loyaltyUrl,loyaltyText:S.settings.loyaltyText,_u:Date.now()});toast('تم — يظهر في منيو الطاولات')}catch(e){toast(e.message)}}
 function tableQRs(){modal(`<h3>QR الطاولات</h3><label>عدد الطاولات</label><input id="tqN" type="number" value="${S.settings.tables||10}"><button class="p" style="width:100%;margin-top:12px" id="tqOk">طباعة</button>`);
  $('#tqOk').onclick=async()=>{const n=Math.max(1,Math.min(60,+$('#tqN').value||10));S.settings.tables=n;await saveSettings();closeModal();const base=location.origin+location.pathname.replace(/[^/]*$/,'')+'table.html?t=';
   const w=window.open('','_blank');if(!w){toast('اسمح بالنوافذ المنبثقة');return}
@@ -2801,6 +2811,7 @@ async function renderSettings(m){const st=S.settings;const prc=prCfg();const pre
  <label>تذييل الفاتورة</label><input id="s_footer" value="${esc(st.footer)}">
  <label><input type="checkbox" id="s_print" style="width:auto" ${st.printAuto?'checked':''}> طباعة الإيصال تلقائياً بعد كل بيع</label>
  <button class="p" style="margin-top:10px" onclick="saveSet()">حفظ</button>
+ <h2 style="margin-top:24px">منيو الطاولات</h2><label>رابط الانضمام لنقاط الولاء (يظهر للزبون أعلى المنيو)</label><input id="s_loy" dir="ltr" placeholder="https://..." value="${esc(st.loyaltyUrl||'')}"><label>نص الإعلان</label><input id="s_loyT" value="${esc(st.loyaltyText||'انضم إلى نقاط الولاء واجمع أختامك — السادس علينا ☕')}"><button class="o" style="margin-top:8px" onclick="saveMenuPub()">حفظ إعلان المنيو</button>
  <h2 style="margin-top:24px">الطابعة (لهذا الجهاز)</h2>
  <label>طريقة الطباعة</label><select id="pr_mode"><option value="browser" ${prc.mode==='browser'?'selected':''}>نافذة طباعة المتصفح</option><option value="rawbt" ${prc.mode==='rawbt'?'selected':''}>طباعة مباشرة — RawBT (أندرويد)</option><option value="net" ${prc.mode==='net'?'selected':''}>طباعة مباشرة بالشبكة — تطبيق الآيفون</option></select>
  <div class="row"><div style="flex:2"><label>IP الطابعة (للشبكة)</label><input id="pr_ip" inputmode="decimal" placeholder="192.168.1.100" value="${esc(prc.ip||'')}"></div><div style="flex:1"><label>المنفذ</label><input id="pr_port" inputmode="numeric" value="${prc.port||9100}"></div></div>

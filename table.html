@@ -41,16 +41,23 @@ input,textarea{width:100%;font:inherit;padding:12px;border:1px solid var(--line)
 .sz{display:grid;gap:8px}.sz button{background:var(--c);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;justify-content:space-between;font-weight:600}
 .msg{text-align:center;padding:60px 24px;color:var(--m)}
 .st{font-size:56px;margin-bottom:8px}
+#loy{display:none;margin:12px 14px 0;border-radius:18px;padding:14px 16px;background:linear-gradient(135deg,#C79A5A,#E2BF86);color:#3B1019;text-decoration:none;align-items:center;gap:12px}
+#loy .ic{font-size:30px}#loy .t{flex:1;font-weight:700;font-size:15px;line-height:1.4}#loy .go{background:#5C1A28;color:#fff;border-radius:999px;padding:8px 14px;font-weight:700;font-size:13px;white-space:nowrap}
+#call{position:fixed;left:14px;bottom:max(16px,env(safe-area-inset-bottom));z-index:7;background:var(--w);color:var(--b);border:2px solid var(--b);border-radius:999px;padding:10px 16px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.15)}
+body.hasbar #call{bottom:calc(86px + env(safe-area-inset-bottom))}
+.row2{display:flex;gap:10px}.row2 .btn{flex:1}
 #toast{position:fixed;bottom:90px;left:50%;transform:translateX(-50%);background:var(--t);color:#fff;padding:10px 18px;border-radius:999px;opacity:0;transition:.2s;z-index:20;pointer-events:none}
 #toast.on{opacity:1}
 </style>
 </head>
 <body>
 <header><img src="logo.png" alt="شاهي قمرا"><span class="tb" id="tb"></span></header>
+<a id="loy" target="_blank" rel="noopener"><span class="ic">🎁</span><span class="t" id="loyT"></span><span class="go">انضم الآن</span></a>
 <div id="cats"></div>
 <div id="list"><div class="msg" style="grid-column:1/-1">جاري تحميل المنيو…</div></div>
 <div id="bar"><button onclick="openCart()"><span id="barN"></span><span>عرض الطلب</span><span id="barT"></span></button></div>
 <div id="sheet" onclick="if(event.target===this)closeSheet()"><div class="bx" id="bx"></div></div>
+<button id="call" onclick="askCall()">🔔 نداء النادل</button>
 <div id="toast"></div>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
 <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
@@ -67,6 +74,7 @@ async function init(){
  $('#tb').textContent='طاولة '+T;
  firebase.initializeApp(FB_CONFIG);db=firebase.firestore();try{await db.enablePersistence()}catch(e){}
  const last=localStorage.getItem('qo_last');if(last){const o=JSON.parse(last);if(Date.now()-o.at<3*3600e3){watch(o.id);}}
+ db.collection('public').doc('menu').get().then(d=>{const m=d.data();if(m&&m.loyaltyUrl&&/^https?:\/\//.test(m.loyaltyUrl)){$('#loy').href=m.loyaltyUrl;$('#loyT').textContent=m.loyaltyText||'انضم إلى نقاط الولاء';$('#loy').style.display='flex'}}).catch(()=>{});
  try{const [c,p]=await Promise.all([db.collection('cats').get(),db.collection('products').get()]);
   cats=c.docs.map(d=>d.data()).filter(x=>!x._del).sort((a,b)=>(a.order||0)-(b.order||0));
   prods=p.docs.map(d=>d.data()).filter(x=>!x._del&&x.active!==false&&(x.price>0||(x.sizes||[]).some(s=>s.price>0)));
@@ -79,7 +87,7 @@ function drawList(){const l=prods.filter(p=>cat==='all'||p.cat===cat);
 function tap(id){const p=prods.find(x=>x.id===id);if(p.sizes&&p.sizes.length){sheet(`<h3>${esc(p.name)}</h3><div class="sz">${p.sizes.filter(s=>s.price>0).map(s=>`<button onclick="add('${p.id}','${esc(s.name)}')"><span>${esc(s.name)}</span><span>${f2(s.price)} ر.س</span></button>`).join('')}</div>`)}else add(id,'')}
 function add(id,size){const p=prods.find(x=>x.id===id);const s=size?(p.sizes||[]).find(z=>z.name===size):null;const k=id+'|'+size;const ex=cart.find(x=>x.k===k);if(ex)ex.qty++;else cart.push({k,pid:id,name:p.name,size,price:s?s.price:p.price,qty:1,note:''});closeSheet();drawBar();drawList();toast('أُضيف للطلب')}
 function total(){return cart.reduce((a,x)=>a+x.price*x.qty,0)}
-function drawBar(){const n=cart.reduce((a,x)=>a+x.qty,0);$('#bar').style.display=n?'block':'none';$('#barN').textContent=n+' صنف';$('#barT').textContent=f2(total())+' ر.س'}
+function drawBar(){const n=cart.reduce((a,x)=>a+x.qty,0);$('#bar').style.display=n?'block':'none';document.body.classList.toggle('hasbar',!!n);$('#barN').textContent=n+' صنف';$('#barT').textContent=f2(total())+' ر.س'}
 function sheet(h){$('#bx').innerHTML=h;$('#sheet').style.display='flex'}
 function closeSheet(){$('#sheet').style.display='none'}
 function openCart(){if(!cart.length)return closeSheet();
@@ -96,6 +104,11 @@ async function send(){const b=$('#send');b.disabled=true;b.textContent='جاري
 function watch(id){db.collection('orders').doc(id).onSnapshot(d=>{const o=d.data();if(!o)return;
  const st={new:['⏳','تم إرسال طلبك','بانتظار تأكيد الكاشير…'],accepted:['✅','تم استلام طلبك','جاري التحضير، بيوصلك على الطاولة'],rejected:['❌','تعذّر قبول الطلب','تواصل مع الكاشير']}[o.status]||['⏳','',''];
  sheet(`<div class="msg" style="padding:24px 8px"><div class="st">${st[0]}</div><h3>${st[1]}</h3><p>${st[2]}</p><p style="font-size:13px">طاولة ${o.table} · ${(o.items||[]).reduce((a,x)=>a+x.qty,0)} صنف · ${f2(o.total||0)} ر.س</p></div><button class="btn o" onclick="localStorage.removeItem('qo_last');closeSheet()">طلب جديد</button>`)},()=>{})}
+let lastCall=+localStorage.getItem('qo_call')||0;
+function askCall(){sheet(`<div style="text-align:center"><div class="st">🔔</div><h3>نداء النادل</h3><p style="color:var(--m)">هل أنت متأكد إنك تحتاج النادل؟<br><small>منعاً للإحراج 🙂</small></p></div><div class="row2"><button class="btn o" onclick="closeSheet()">لا</button><button class="btn" id="cY" onclick="callWaiter()">نعم</button></div>`)}
+async function callWaiter(){if(Date.now()-lastCall<60000){closeSheet();toast('تم إرسال النداء، النادل في الطريق');return}const b=$('#cY');b.disabled=true;
+ try{await db.collection('calls').add({table:T,status:'new',ts:Date.now()});lastCall=Date.now();localStorage.setItem('qo_call',lastCall);sheet(`<div class="msg" style="padding:24px 8px"><div class="st">✅</div><h3>تم إرسال النداء</h3><p>النادل جاي لطاولة ${T}</p></div><button class="btn o" onclick="closeSheet()">تم</button>`)}
+ catch(e){b.disabled=false;toast('تعذّر الإرسال، حاول مرة ثانية')}}
 init();
 </script>
 </body>
