@@ -40,7 +40,7 @@ header{background:var(--w);color:var(--t);display:flex;align-items:center;gap:12
 header{padding-top:max(8px,env(safe-area-inset-top));padding-left:max(16px,env(safe-area-inset-left));padding-right:max(16px,env(safe-area-inset-right))}
 main{padding-bottom:env(safe-area-inset-bottom)}#login .box{margin-top:env(safe-area-inset-top)}
 header .logo{font-weight:700;font-size:19px;color:var(--b);margin-inline-end:8px;white-space:nowrap}
-header .logo::after{content:'';display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--g);margin-inline-start:6px;vertical-align:middle}
+header .logo::after{content:none;display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--g);margin-inline-start:6px;vertical-align:middle}
 header nav{display:flex;gap:4px;flex-wrap:wrap;flex:1}
 header nav button{background:transparent;color:var(--m);padding:8px 14px;min-height:38px;border-radius:999px}
 header nav button:hover{color:var(--t);background:var(--sunk)}
@@ -111,14 +111,14 @@ th{background:transparent;color:var(--m);font-size:12px;font-weight:600}
 </head>
 <body>
 <div id="login"><div class="box">
-<h1>شاهي قمرا</h1><div style="color:var(--m);margin-bottom:10px">أدخل الرقم السري</div>
+<h1 style="margin:0 0 6px"><img src="logo.png" alt="شاهي قمرا" style="width:220px;max-width:70%"></h1><div style="color:var(--m);margin-bottom:10px">أدخل الرقم السري</div>
 <div id="pinDots"></div>
 <div class="keys" id="pinKeys"></div>
 </div></div>
 
 <div id="app" class="hide">
 <header>
-<span class="logo">شاهي قمرا</span>
+<span class="logo"><img src="logo.png" alt="شاهي قمرا" style="height:30px;display:block"></span>
 <nav id="nav"></nav>
 <span class="who" id="syncSt" title="المزامنة">⚪</span><span class="who" id="who"></span>
 <button class="o" onclick="logout()">خروج</button>
