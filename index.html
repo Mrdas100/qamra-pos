@@ -2437,7 +2437,7 @@ const IMGMAP={"p1": "1793885188224.jpeg", "p17": "1783217005766.jpg", "p18": "17
 // ---------- DB (IndexedDB) ----------
 const STORES=['kv','cats','products','sales','shifts','expenses','users','hist','pday','arch'];
 let db;
-function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('qamra_pos',3);r.onupgradeneeded=()=>{const d=r.result;STORES.forEach(s=>{if(!d.objectStoreNames.contains(s))d.createObjectStore(s,{keyPath:'id'})})};r.onsuccess=()=>{db=r.result;res()};r.onerror=()=>rej(r.error)})}
+function openDB(){return new Promise((res,rej)=>{const r=indexedDB.open('qamra_pos',3);r.onupgradeneeded=()=>{const d=r.result;STORES.forEach(s=>{if(!d.objectStoreNames.contains(s))d.createObjectStore(s,{keyPath:'id'})})};r.onblocked=()=>{try{document.body.insertAdjacentHTML('afterbegin','<div style="position:fixed;inset:0 0 auto 0;z-index:9999;background:#5C1A28;color:#fff;padding:14px;text-align:center">فيه نسخة قديمة من الكاشير مفتوحة في تبويب ثاني — سكّرها أو حدّثها</div>')}catch(e){}};r.onsuccess=()=>{db=r.result;db.onversionchange=()=>{db.close();location.reload()};res()};r.onerror=()=>rej(r.error)})}
 function tx(s,m='readonly'){return db.transaction(s,m).objectStore(s)}
 const P=r=>new Promise((res,rej)=>{r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
 const all=s=>P(tx(s).getAll()).then(a=>a.filter(x=>!x._del));
