@@ -16,6 +16,7 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: warm, quiet café counter. IDEA: a menu printed on fine paper with one burgundy stamp. PICTURE: product photos + big numbers. COLOUR/TYPE: DESIGN.md (shahi-qamra). LAYOUT: grid left, receipt-like cart right. */
+.badge{background:var(--bad);color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;margin-inline-start:4px}.ordgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.ord table td{padding:6px 4px}
 :root{--b:#5C1A28;--b2:#4A1520;--bs:#F3E7E4;--g:#C79A5A;--gs:#F5EBDD;--c:#FAF7F2;--w:#fff;--sunk:#F2ECE3;--t:#21161A;--m:#7A6D66;--f:#A89C94;--ok:#1E7A4C;--oks:#E4F3EA;--bad:#B3261E;--bads:#FBE9E7;--line:#ECE4D8;--r:12px;--rc:16px;--rs:22px}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 .row>*,.cards>*,#grid>*{min-width:0}
@@ -2505,7 +2506,7 @@ const Sync={fs:null,auth:null,user:null,unsubs:[],ready:false,
   try{const V='https://www.gstatic.com/firebasejs/10.12.2/';await this.load(V+'firebase-app-compat.js');await this.load(V+'firebase-auth-compat.js');await this.load(V+'firebase-firestore-compat.js')}catch(e){this.st('لا يوجد اتصال — يعمل محلياً','🟠');return}
   firebase.initializeApp(FB_CONFIG);this.auth=firebase.auth();this.fs=firebase.firestore();
   try{await this.fs.enablePersistence({synchronizeTabs:true})}catch(e){}
-  this.auth.onAuthStateChanged(u=>{this.user=u;this.unsubs.forEach(f=>f());this.unsubs=[];if(u){this.ready=true;this.st('متصل: '+u.email,'🟢');this.listen();this.flush()}else{this.ready=false;this.st('سجّل دخول المزامنة من الإعدادات','🔴')}})},
+  this.auth.onAuthStateChanged(u=>{this.user=u;this.unsubs.forEach(f=>f());this.unsubs=[];if(u){this.ready=true;this.st('متصل: '+u.email,'🟢');this.listen();listenOrders();this.flush()}else{this.ready=false;this.st('سجّل دخول المزامنة من الإعدادات','🔴')}})},
  clean(v){return JSON.parse(JSON.stringify(v))},
  _lk:Promise.resolve(),ob(fn){const r=this._lk.then(fn);this._lk=r.catch(()=>{});return r},
  async push(store,v){const c=this.clean(v);await this.ob(async()=>{const q=(await kv('outbox'))||{};q[store+'/'+v.id]=c;await kv('outbox',q)});this.flush()},
@@ -2531,13 +2532,35 @@ function logout(){S.user=null;S.cart=[];$('#app').classList.add('hide');$('#logi
 const isAdmin=()=>S.user&&S.user.role==='admin';
 
 // ---------- nav ----------
-const PAGES=[['dash','لوحة التحكم',1],['pos','البيع'],['invoices','الفواتير'],['shift','الوردية'],['expenses','المصروفات'],['reports','التقارير',1],['products','المنتجات',1],['settings','الإعدادات',1]];
+const PAGES=[['dash','لوحة التحكم',1],['pos','البيع'],['orders','طلبات الطاولات'],['invoices','الفواتير'],['shift','الوردية'],['expenses','المصروفات'],['reports','التقارير',1],['products','المنتجات',1],['settings','الإعدادات',1]];
 function render(){
  $('#who').textContent=S.user.name+(S.shift?' · وردية مفتوحة':' · لا توجد وردية');
- $('#nav').innerHTML=PAGES.filter(p=>!p[2]||isAdmin()).map(p=>`<button class="${S.page===p[0]?'on':''}" onclick="go('${p[0]}')">${p[1]}</button>`).join('');
- const m=$('#main');({dash:renderDash,pos:renderPOS,invoices:renderInvoices,shift:renderShift,expenses:renderExpenses,reports:renderReports,products:renderProducts,settings:renderSettings})[S.page](m);
+ drawNav();
+ const m=$('#main');({dash:renderDash,pos:renderPOS,orders:renderOrders,invoices:renderInvoices,shift:renderShift,expenses:renderExpenses,reports:renderReports,products:renderProducts,settings:renderSettings})[S.page](m);
 }
 function go(p){S.page=p;render()}
+function drawNav(){const n=(S.orders||[]).length;$('#nav').innerHTML=PAGES.filter(p=>!p[2]||isAdmin()).map(p=>`<button class="${S.page===p[0]?'on':''}" onclick="go('${p[0]}')">${p[1]}${p[0]==='orders'&&n?` <span class="badge">${n}</span>`:''}</button>`).join('')}
+
+// ---------- table orders ----------
+S.orders=[];
+function beep(){try{const a=new (window.AudioContext||window.webkitAudioContext)();[0,0.25].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.25,a.currentTime+t);g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+t+0.2);o.start(a.currentTime+t);o.stop(a.currentTime+t+0.22)})}catch(e){}}
+function listenOrders(){if(!Sync.fs)return;const un=Sync.fs.collection('orders').where('status','==','new').onSnapshot(snap=>{const prev=new Set(S.orders.map(o=>o.id));S.orders=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.ts||0)-(b.ts||0));const fresh=S.orders.filter(o=>!prev.has(o.id));if(fresh.length&&S.user){beep();toast('طلب جديد من طاولة '+fresh.map(o=>o.table).join('، '))}if(S.user){drawNav();if(S.page==='orders')render()}},e=>console.warn('orders',e));Sync.unsubs.push(un)}
+async function renderOrders(m){const l=S.orders||[];
+ m.innerHTML=`<div class="page"><h2>طلبات الطاولات</h2>${!Sync.ready?'<p style="color:var(--bad)">سجّل دخول المزامنة من الإعدادات لاستقبال الطلبات</p>':''}${l.length?`<div class="ordgrid">${l.map(o=>`<div class="card ord"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:22px">طاولة ${esc(String(o.table))}</b><small>${o.ts?tstr(new Date(o.ts)).slice(11):''}</small></div>${o.name?`<small>${esc(o.name)}</small>`:''}
+ <table style="margin:8px 0">${(o.items||[]).map(i=>`<tr><td>${esc(i.name)}${i.size?' - '+esc(i.size):''}${i.note?`<br><small style="color:var(--m)">${esc(i.note)}</small>`:''}</td><td style="width:40px;text-align:center"><b>${i.qty}</b></td></tr>`).join('')}</table>
+ ${o.note?`<div style="color:var(--m);margin-bottom:8px">📝 ${esc(o.note)}</div>`:''}<div style="margin-bottom:10px">الإجمالي التقريبي: <b>${f2(o.total||0)}</b></div>
+ <div class="row"><button class="d" onclick="rejectOrder('${o.id}')">رفض</button><button class="p" onclick="acceptOrder('${o.id}')">قبول ← السلة</button></div></div>`).join('')}</div>`:'<p style="color:var(--m)">لا توجد طلبات جديدة. أي طلب من QR الطاولة يظهر هنا مع صوت تنبيه.</p>'}
+ ${isAdmin()?`<button class="o" style="margin-top:18px" onclick="tableQRs()">طباعة QR الطاولات</button>`:''}</div>`}
+async function acceptOrder(id){const o=S.orders.find(x=>x.id===id);if(!o)return;if(!S.shift){toast('افتح وردية أولاً');go('pos');return}
+ let miss=0;for(const i of o.items||[]){const p=S.products.find(x=>x.id===i.pid);if(!p){miss++;continue}const si=i.size?(p.sizes||[]).findIndex(z=>z.name===i.size):-1;const sz=si>=0?p.sizes[si]:null;S.cart.push({key:p.id+'|'+(sz?sz.name:'')+'|o'+id,pid:p.id,name:p.name+(sz?' - '+sz.name:''),price:sz?sz.price:p.price,qty:Math.max(1,Math.min(99,+i.qty||1)),note:i.note||''})}
+ S.note=('طاولة '+o.table+(o.note?' — '+o.note:'')).slice(0,120);
+ try{await Sync.fs.collection('orders').doc(id).update({status:'accepted',by:S.user.name,acc:Date.now()})}catch(e){toast('تعذّر تحديث الطلب: '+e.message)}
+ if(miss)toast(miss+' صنف غير موجود في المنتجات');go('pos')}
+async function rejectOrder(id){confirmBox('رفض هذا الطلب؟',async()=>{try{await Sync.fs.collection('orders').doc(id).update({status:'rejected',by:S.user.name,acc:Date.now()})}catch(e){toast(e.message)}})}
+function tableQRs(){modal(`<h3>QR الطاولات</h3><label>عدد الطاولات</label><input id="tqN" type="number" value="${S.settings.tables||10}"><button class="p" style="width:100%;margin-top:12px" id="tqOk">طباعة</button>`);
+ $('#tqOk').onclick=async()=>{const n=Math.max(1,Math.min(60,+$('#tqN').value||10));S.settings.tables=n;await saveSettings();closeModal();const base=location.origin+location.pathname.replace(/[^/]*$/,'')+'table.html?t=';
+  const w=window.open('','_blank');if(!w){toast('اسمح بالنوافذ المنبثقة');return}
+  w.document.write(`<html dir="rtl"><head><meta charset="utf-8"><title>QR الطاولات</title><style>body{font-family:Tahoma,sans-serif;margin:0}.g{display:grid;grid-template-columns:repeat(2,1fr);gap:10mm;padding:10mm}.c{border:2px solid #5C1A28;border-radius:6mm;padding:6mm;text-align:center;break-inside:avoid}.c svg{width:55mm;height:55mm}h2{margin:2mm 0;color:#5C1A28;font-size:26px}p{margin:1mm 0;font-size:15px}img{height:16mm}</style></head><body><div class="g">${Array.from({length:n},(_,i)=>`<div class="c"><img src="${location.origin+location.pathname.replace(/[^/]*$/,'')}logo.png"><h2>طاولة ${i+1}</h2>${qrSvg(base+(i+1))}<p>امسح الكود واطلب من طاولتك</p><p style="color:#888;font-size:12px">Scan to order</p></div>`).join('')}</div><script>setTimeout(()=>print(),600)<\/script></body></html>`);w.document.close()}}
 
 // ---------- POS ----------
 function renderPOS(m){
