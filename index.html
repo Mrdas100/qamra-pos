@@ -2474,6 +2474,7 @@ const DEF_SETTINGS={name:'شاهي قمرا',legal:'محل شاهي قمرا',va
 async function init(){
  await openDB();
  try{await urlPrefix()}catch(e){}
+ try{if(!(await kv('clean1'))){const CUT='2026-12-16T01:20:00.000Z';let n=0;for(const x of await all('sales'))if(x.at<CUT){await del('sales',x.id);n++}for(const x of await all('shifts'))if(x.openedAt<CUT){await del('shifts',x.id);n++}for(const x of await all('cashmv'))if(x.at<CUT){await del('cashmv',x.id);n++}for(const x of await all('expenses'))if(x.src!=='rewaa'&&(x.at||x.date)<CUT){await del('expenses',x.id);n++}if(n){const ch=await chain();await kv('chain',{seq:0,icv:0,pih:DEF_SETTINGS.pih,prefix:ch.prefix||'A'})}await kv('clean1',1)}}catch(e){console.warn(e)}
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
  if(!(await kv('seeded'))){
   for(const c of SEED.cats)await put('cats',{...c,order:SEED.cats.indexOf(c)});
