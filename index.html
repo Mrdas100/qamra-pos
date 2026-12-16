@@ -2473,6 +2473,7 @@ const DEF_SETTINGS={name:'شاهي قمرا',legal:'محل شاهي قمرا',va
 
 async function init(){
  await openDB();
+ try{await urlPrefix()}catch(e){}
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
  if(!(await kv('seeded'))){
   for(const c of SEED.cats)await put('cats',{...c,order:SEED.cats.indexOf(c)});
@@ -2491,6 +2492,7 @@ async function init(){
 async function refreshShift(){const op=(await all('shifts')).filter(x=>!x.closedAt).sort((a,b)=>b.openedAt.localeCompare(a.openedAt));S.shift=op[0]||null}
 async function reloadCatalog(){S.cats=(await all('cats')).sort((a,b)=>(a.order??0)-(b.order??0));S.products=await all('products')}
 async function saveSettings(){await kv('settings',S.settings);const u=Date.now();await kv('settingsU',u);Sync.push('meta',{id:'settings',...S.settings,_u:u})}
+async function urlPrefix(){const v=(new URLSearchParams(location.search).get('p')||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(!v)return;const ch=await chain();if(ch.prefix!==v){ch.prefix=v;await kv('chain',ch);await kv('devPrefix',v)}}
 async function chain(){return (await kv('chain'))||{seq:0,icv:0,pih:DEF_SETTINGS.pih,prefix:(await kv('devPrefix'))||'A'}}
 
 // ---------- cloud sync (Firebase) ----------
