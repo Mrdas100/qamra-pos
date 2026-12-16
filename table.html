@@ -74,7 +74,7 @@ async function init(){
  $('#tb').textContent='طاولة '+T;
  firebase.initializeApp(FB_CONFIG);db=firebase.firestore();try{await db.enablePersistence()}catch(e){}
  const last=localStorage.getItem('qo_last');if(last){const o=JSON.parse(last);if(Date.now()-o.at<3*3600e3){watch(o.id);}}
- db.collection('public').doc('menu').get().then(d=>{const m=d.data();if(m&&m.loyaltyUrl&&/^https?:\/\//.test(m.loyaltyUrl)){$('#loy').href=m.loyaltyUrl;$('#loyT').textContent=m.loyaltyText||'انضم إلى نقاط الولاء';$('#loy').style.display='flex'}}).catch(()=>{});
+ db.collection('public').doc('menu').get().catch(()=>null).then(d=>{const m=Object.assign({loyaltyUrl:'https://web-production-8c9ec.up.railway.app',loyaltyText:'انضم إلى نقاط الولاء واجمع أختامك — السادس علينا ☕'},(d&&d.data())||{});if(m&&m.loyaltyUrl&&/^https?:\/\//.test(m.loyaltyUrl)){$('#loy').href=m.loyaltyUrl;$('#loyT').textContent=m.loyaltyText||'انضم إلى نقاط الولاء';$('#loy').style.display='flex'}}).catch(()=>{});
  try{const [c,p]=await Promise.all([db.collection('cats').get(),db.collection('products').get()]);
   cats=c.docs.map(d=>d.data()).filter(x=>!x._del).sort((a,b)=>(a.order||0)-(b.order||0));
   prods=p.docs.map(d=>d.data()).filter(x=>!x._del&&x.active!==false&&(x.price>0||(x.sizes||[]).some(s=>s.price>0)));
