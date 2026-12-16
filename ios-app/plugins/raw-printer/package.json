@@ -1,0 +1,10 @@
+{
+  "name": "capacitor-raw-printer",
+  "version": "1.0.0",
+  "description": "Send raw ESC/POS bytes to a network printer over TCP",
+  "main": "index.js",
+  "license": "MIT",
+  "files": ["ios/", "Package.swift", "index.js"],
+  "capacitor": { "ios": { "src": "ios" } },
+  "peerDependencies": { "@capacitor/core": ">=8.0.0" }
+}

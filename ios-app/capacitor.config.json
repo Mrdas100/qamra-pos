@@ -1,0 +1,14 @@
+{
+  "appId": "sa.shahiqamra.pos",
+  "appName": "كاشير قمرا",
+  "webDir": "www",
+  "server": {
+    "url": "https://mrdas100.github.io/qamra-pos/?p=I",
+    "errorPath": "index.html"
+  },
+  "ios": {
+    "contentInset": "never",
+    "limitsNavigationsToAppBoundDomains": true,
+    "backgroundColor": "#FAF7F2"
+  }
+}
