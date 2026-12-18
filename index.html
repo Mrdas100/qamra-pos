@@ -2710,10 +2710,18 @@ async function usbOpen(d){if(!d.opened)await d.open();if(d.configuration===null)
    try{await d.reset()}catch(_){}try{if(!d.opened)await d.open();if(d.configuration===null)await d.selectConfiguration(1);await d.claimInterface(f.it.interfaceNumber)}
    catch(e2){throw new Error('الطابعة مشغولة ببرنامج ثاني (مثل RawBT أو تبويب كاشير ثاني) — سكّره وافصل كيبل USB ورجّعه ثم اربط من جديد')}}}
  d._ep=f.ep.endpointNumber}
+function printFail(){modal(`<h3>⚠️ الطابعة لم تطبع</h3><p>تأكد إن الطابعة شغالة وفيها ورق، وإن كيبل USB موصول.</p><p style="color:var(--m)">الفاتورة محفوظة — تقدر تعيد طباعتها من صفحة الفواتير.</p><button class="p" style="width:100%" onclick="closeModal()">حسناً</button>`)}
 async function usbPair(){try{if(!navigator.usb)throw new Error('المتصفح لا يدعم USB — افتح الكاشير من Chrome');const d=await navigator.usb.requestDevice({filters:[]});USBDEV=d;await usbOpen(d);toast('تم ربط الطابعة: '+(d.productName||'USB'));const c=prCfg();c.mode='usb';setPrCfg(c);render()}catch(e){if(e.name!=='NotFoundError')toast('تعذّر الربط: '+e.message)}}
-async function sendUSB(bytes){const d=await usbDevice();for(let i=0;i<bytes.length;i+=16384){const r=await d.transferOut(d._ep,bytes.subarray(i,i+16384));if(r.status!=='ok')throw new Error('USB '+r.status)}}
-if(navigator.usb)navigator.usb.addEventListener('disconnect',e=>{if(USBDEV&&e.device===USBDEV)USBDEV=null});
-async function sendBytes(bytes){const cfg=prCfg();if(cfg.mode==='usb'){try{await sendUSB(bytes)}catch(e){USBDEV=null;toast('الطابعة: '+e.message)}return}
+async function sendUSB(bytes){
+ const go=async()=>{const d=await usbDevice();for(let i=0;i<bytes.length;i+=16384){const r=await d.transferOut(d._ep,bytes.subarray(i,i+16384));if(r.status!=='ok')throw new Error('USB '+r.status)}};
+ try{await go()}catch(e){ // self-heal: drop the handle, reopen (with reset) and try once more
+  try{if(USBDEV&&USBDEV.opened)await USBDEV.close()}catch(_){}USBDEV=null;await new Promise(r=>setTimeout(r,400));await go()}}
+if(navigator.usb){
+ navigator.usb.addEventListener('disconnect',e=>{if(USBDEV&&e.device===USBDEV)USBDEV=null});
+ navigator.usb.addEventListener('connect',e=>{if(prCfg().mode==='usb'){USBDEV=e.device;usbOpen(e.device).catch(()=>{USBDEV=null})}});
+ setTimeout(()=>{if(prCfg().mode==='usb')usbDevice().catch(()=>{})},1500); // warm up on start so the first receipt prints instantly
+}
+async function sendBytes(bytes){const cfg=prCfg();if(cfg.mode==='usb'){try{await sendUSB(bytes)}catch(e){USBDEV=null;printFail()}return}
  if(cfg.mode==='net'){if(!isNative()){toast('الطباعة بالشبكة تشتغل من تطبيق الآيفون فقط');return}if(!cfg.ip){toast('أدخل عنوان IP للطابعة في الإعدادات');return}try{await Capacitor.Plugins.RawPrinter.send({host:cfg.ip,port:+cfg.port||9100,data:b64of(bytes)})}catch(e){toast('تعذّر الاتصال بالطابعة: '+(e.message||e))}}else sendRawBT(bytes)}
 async function printDoc(rows,html,opts={}){const cfg=prCfg();try{await Promise.race([Promise.all(['400 22px','700 22px','700 32px'].map(f=>document.fonts.load(f+' "IBM Plex Sans Arabic"','شاهي 12.00'))),new Promise(r=>setTimeout(r,2500))])}catch(e){}await Promise.all(rows.filter(r=>r.img).map(r=>loadImg(r.img)));if(cfg.mode==='rawbt'||cfg.mode==='net'||cfg.mode==='usb'){try{await sendBytes(canvasToEscpos(drawDoc(rows),{drawer:!!opts.drawer&&cfg.drawer}))}catch(e){toast('تعذّرت الطباعة المباشرة: '+e.message)}}else printHTML(html)}
 function receiptRows(s){const st=S.settings,ret=s.type==='return',A=v=>f2(Math.abs(v));const R=[];if(st.rcHead)R.push({img:st.rcHead},{gap:6});R.push({c:st.name,b:1,sz:34},{c:st.legal,sz:20},{c:st.address,sz:20});if(st.phone)R.push({c:st.phone,sz:20});R.push({c:'الرقم الضريبي: '+st.vat,sz:20});if(st.cr)R.push({c:'س.ت: '+st.cr,sz:20});
