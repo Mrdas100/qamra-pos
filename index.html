@@ -2580,13 +2580,14 @@ function logout(){S.user=null;S.cart=[];$('#app').classList.add('hide');$('#logi
 const isAdmin=()=>S.user&&S.user.role==='admin';
 
 // ---------- nav ----------
-const PAGES=[['dash','لوحة التحكم',1],['pos','البيع'],['orders','طلبات الطاولات'],['invoices','الفواتير'],['shift','الوردية'],['expenses','المصروفات'],['reports','التقارير',1],['products','المنتجات',1],['settings','الإعدادات',1]];
+const PAGES=[['dash','لوحة التحكم',1],['pos','البيع'],['orders','طلبات الطاولات'],['invoices','الفواتير'],['shift','الوردية',1],['expenses','المصروفات',1],['reports','التقارير',1],['products','المنتجات',1],['settings','الإعدادات',1]];
 function render(){
+ {const g=PAGES.find(x=>x[0]===S.page);if(g&&g[2]&&!isAdmin())S.page='pos'}
  $('#who').textContent=S.user.name+(S.shift?' · وردية مفتوحة':' · لا توجد وردية');
  drawNav();
  const m=$('#main');({dash:renderDash,pos:renderPOS,orders:renderOrders,invoices:renderInvoices,shift:renderShift,expenses:renderExpenses,reports:renderReports,products:renderProducts,settings:renderSettings})[S.page](m);
 }
-function go(p){S.page=p;render()}
+function go(p){const g=PAGES.find(x=>x[0]===p);if(g&&g[2]&&!isAdmin())p='pos';S.page=p;render()}
 function drawNav(){const n=(S.orders||[]).length;$('#nav').innerHTML=PAGES.filter(p=>!p[2]||isAdmin()).map(p=>`<button class="${S.page===p[0]?'on':''}" onclick="go('${p[0]}')">${p[1]}${p[0]==='orders'&&n?` <span class="badge">${n}</span>`:''}</button>`).join('')}
 
 // ---------- table orders ----------
