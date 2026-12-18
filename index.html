@@ -15,6 +15,9 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
+button,a,input,select,label,.item{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+button:active{filter:brightness(.92)}
+
 /* VOICE: warm, quiet café counter. IDEA: a menu printed on fine paper with one burgundy stamp. PICTURE: product photos + big numbers. COLOUR/TYPE: DESIGN.md (shahi-qamra). LAYOUT: grid left, receipt-like cart right. */
 .prbtn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:6px 18px;border-radius:999px;border:2px solid #1E7A4C;background:#E8F5EE;color:#1E7A4C;font-weight:700;font-size:17px;white-space:nowrap;flex:0 0 auto}
 .prbtn .pi{font-size:24px}.prbtn.off{background:#B3261E;border-color:#B3261E;color:#fff;font-size:19px;animation:prpulse 1.4s ease-in-out infinite}.prbtn.hide{display:none}
@@ -2638,8 +2641,9 @@ function renderPOS(m){
  if(!S.shift)setTimeout(()=>openShiftDlg(),100);
 }
 function drawCats(){const c=$('#cats');c.innerHTML=`<button class="${S.cat==='all'?'on':''}" data-c="all">الكل</button>`+S.cats.map(x=>`<button class="${S.cat===x.id?'on':''}" data-c="${x.id}">${esc(x.name)}</button>`).join('');c.querySelectorAll('button').forEach(b=>b.onclick=()=>{S.cat=b.dataset.c;drawCats();drawGrid()})}
+const _IMG=new Map();function imgURL(d){if(!d||!d.startsWith('data:'))return esc(d||'');let u=_IMG.get(d);if(!u){try{const i=d.indexOf(',');const b=atob(d.slice(i+1));const a=new Uint8Array(b.length);for(let k=0;k<b.length;k++)a[k]=b.charCodeAt(k);u=URL.createObjectURL(new Blob([a],{type:d.slice(5,d.indexOf(';'))}))}catch(e){u=d}_IMG.set(d,u)}return u}
 function drawGrid(){const q=S.q.trim().toLowerCase();const list=S.products.filter(p=>p.active&&(S.cat==='all'||p.cat===S.cat)&&(!q||p.name.toLowerCase().includes(q)));
- $('#grid').innerHTML=list.map(p=>`<button class="item" onclick="tapProduct('${p.id}')"><div class="im" ${p.img?`style="background-image:url('${esc(p.img)}')"`:''}>${p.img?'':esc(p.name.trim().charAt(0))}</div><div class="tx"><b>${esc(p.name)}</b><span>${p.sizes&&p.sizes.length?'من '+f2(Math.min(...p.sizes.map(s=>s.price))):f2(p.price)}</span></div></button>`).join('')||'<div style="color:var(--m)">لا توجد منتجات</div>'}
+ $('#grid').innerHTML=list.map(p=>`<button class="item" onclick="tapProduct('${p.id}')"><div class="im" ${p.img?`style="background-image:url('${imgURL(p.img)}')"`:''}>${p.img?'':esc(p.name.trim().charAt(0))}</div><div class="tx"><b>${esc(p.name)}</b><span>${p.sizes&&p.sizes.length?'من '+f2(Math.min(...p.sizes.map(s=>s.price))):f2(p.price)}</span></div></button>`).join('')||'<div style="color:var(--m)">لا توجد منتجات</div>'}
 function tapProduct(id){const p=S.products.find(x=>x.id===id);if(p.sizes&&p.sizes.length){modal(`<h3>${esc(p.name)}</h3><div style="display:grid;gap:8px">${p.sizes.map((s,i)=>`<button class="p" style="font-size:18px" onclick="addLine('${p.id}',${i});closeModal()">${esc(s.name)} — ${f2(s.price)}</button>`).join('')}</div>`)}else addLine(id,-1)}
 function addLine(id,si){const p=S.products.find(x=>x.id===id);const s=si>=0?p.sizes[si]:null;const key=id+'|'+(s?s.name:'');const ex=S.cart.find(l=>l.key===key&&!l.note);if(ex)ex.qty++;else S.cart.push({key,pid:id,name:p.name+(s?' - '+s.name:''),price:s?s.price:p.price,qty:1,note:''});drawCart()}
 function chQty(i,d){const l=S.cart[i];l.qty+=d;if(l.qty<=0)S.cart.splice(i,1);drawCart()}
@@ -2771,7 +2775,8 @@ async function prodAgg(sales,d1,d2){const byP={},byC={};const pc=Object.fromEntr
  for(const d of await all('pday')){if(d.date<d1||d.date>d2)continue;for(const x of (typeof d.items==='string'?JSON.parse(d.items):d.items))add(x[0],x[1]||'أخرى',(x[2]||0)-(x[3]||0),x[4]||0)}
  sales.forEach(s=>{if(s.hist)return;const sign=s.type==='return'?-1:1;const ratio=s.gross?s.total/s.gross:1;s.lines.forEach(l=>add(l.name,cn[pc[l.pid]]||'أخرى',sign*l.qty,sign*l.price*l.qty*ratio))});
  for(const k in byP)byP[k].v=r2(byP[k].v);return {byP,byC}}
-async function archIn(d1,d2){const out=[];for(const a of await all('arch')){if(a.id<d1.slice(0,7)||a.id>d2.slice(0,7))continue;for(const x of (typeof a.inv==='string'?JSON.parse(a.inv):a.inv)){const at=new Date(x[1]);const ds=dstr(at);if(ds>=d1&&ds<=d2)out.push({no:x[0],at,date:ds,total:x[2],m:x[3],ret:x[4]})}}return out}
+const _ARC=new Map();function archRows(a){const k=a.id+'|'+(a._u||0);let r=_ARC.get(k);if(!r){r=typeof a.inv==='string'?JSON.parse(a.inv):a.inv;_ARC.set(k,r)}return r}
+async function archIn(d1,d2){const out=[];for(const a of await all('arch')){if(a.id<d1.slice(0,7)||a.id>d2.slice(0,7))continue;for(const x of archRows(a)){const at=new Date(x[1]);const ds=dstr(at);if(ds>=d1&&ds<=d2)out.push({no:x[0],at,date:ds,total:x[2],m:x[3],ret:x[4]})}}return out}
 function cntOf(l){return l.reduce((a,s)=>a+(s.hist?s.cntOverride:(s.type==='sale'?1:0)),0)}
 // ---------- owner dashboard ----------
 function periodRange(k){const t=new Date();t.setHours(0,0,0,0);let a=new Date(t),b=new Date(t),pa,pb;
