@@ -2497,9 +2497,9 @@ async function refreshShift(){const op=(await all('shifts')).filter(x=>!x.closed
 async function reloadCatalog(){S.cats=(await all('cats')).sort((a,b)=>(a.order??0)-(b.order??0));S.products=await all('products')}
 async function saveSettings(){await kv('settings',S.settings);const u=Date.now();await kv('settingsU',u);Sync.push('meta',{id:'settings',...S.settings,_u:u})}
 async function urlPrefix(){const v=(new URLSearchParams(location.search).get('p')||'').toUpperCase().replace(/[^A-Z0-9]/g,'');if(!v)return;const ch=await chain();if(ch.prefix!==v){ch.prefix=v;await kv('chain',ch);await kv('devPrefix',v)}}
-async function chain(){return (await kv('chain'))||{seq:0,icv:0,pih:DEF_SETTINGS.pih,prefix:(await kv('devPrefix'))||'A'}}
+async function chain(){return (await kv('chain'))||{seq:0,icv:0,pih:DEF_SETTINGS.pih,prefix:(await kv('devPrefix'))||String(DEV).replace(/[^A-Z0-9]/g,'').slice(-2)||'Z'}}
 
-// ---------- cloud sync (Firebase) ----------
+// ---------- cloud sync (Railway API) ----------
 const API_BASE=/github\.io$/.test(location.hostname)?'https://web-production-8a03b3cd.up.railway.app':'';
 const Sync={user:null,ready:false,es:null,
  st(t,c){const e=$('#syncSt');if(e){e.textContent=c;e.title=t}},
