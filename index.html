@@ -31,7 +31,7 @@ button:active{filter:brightness(.92)}
 .row>*,.cards>*,#grid>*{min-width:0}
 header nav button,#cats button{flex:0 0 auto}
 #grid{grid-auto-rows:max-content}
-html,body{margin:0;height:100%;font-family:'IBM Plex Sans Arabic',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:var(--c);color:var(--t);font-size:15px;font-weight:500;-webkit-font-smoothing:antialiased}
+html,body{overscroll-behavior:none;margin:0;height:100%;font-family:'IBM Plex Sans Arabic',system-ui,-apple-system,'Segoe UI',Tahoma,sans-serif;background:var(--c);color:var(--t);font-size:15px;font-weight:500;-webkit-font-smoothing:antialiased}
 b,strong{font-weight:700}
 .num,.tot,.card b,td,.item span,.big{font-variant-numeric:tabular-nums}
 button{font:inherit;font-weight:600;cursor:pointer;border:1px solid transparent;border-radius:var(--r);padding:10px 16px;min-height:44px;background:var(--w);color:var(--t);transition:transform .12s ease-out,background .15s ease-out}
@@ -2579,7 +2579,7 @@ let pin='';
 function buildPin(){const k=$('#pinKeys');k.innerHTML='';['1','2','3','4','5','6','7','8','9','C','0','⌫'].forEach(x=>{const b=document.createElement('button');b.textContent=x;b.onclick=()=>pinKey(x);k.appendChild(b)});document.addEventListener('keydown',e=>{if(!$('#login').classList.contains('hide')){if(/^\d$/.test(e.key))pinKey(e.key);else if(e.key==='Backspace')pinKey('⌫')}})}
 async function pinKey(x){if(x==='C')pin='';else if(x==='⌫')pin=pin.slice(0,-1);else if(pin.length<6)pin+=x;$('#pinDots').textContent='•'.repeat(pin.length);
  if(pin.length>=4){const u=(await all('users')).find(u=>u.pin===pin);if(u){S.user=u;pin='';$('#pinDots').textContent='';$('#login').classList.add('hide');$('#app').classList.remove('hide');if(u.role==='admin'&&innerWidth<760)S.page='dash';else if(S.page==='dash'&&u.role!=='admin')S.page='pos';render()}else if(pin.length===6){pin='';$('#pinDots').textContent='';toast('رقم سري غير صحيح')}}}
-function logout(){S.user=null;S.cart=[];$('#app').classList.add('hide');$('#login').classList.remove('hide')}
+function logout(){try{sessionStorage.removeItem('qp_ses')}catch(e){}S.user=null;S.cart=[];$('#app').classList.add('hide');$('#login').classList.remove('hide')}
 const isAdmin=()=>S.user&&S.user.role==='admin';
 
 // ---------- nav ----------
@@ -2941,7 +2941,10 @@ async function restore(e){const f=e.target.files[0];if(!f)return;let o;try{o=JSO
 
 // backup reminder at login of admin
 setInterval(async()=>{if(!S.user)return;const lb=await kv('lastBackup');if(isAdmin()&&(!lb||Date.now()-new Date(lb)>86400000*2))toast('تذكير: خذ نسخة احتياطية من الإعدادات')},1000*60*30);
-init().catch(e=>{document.body.innerHTML='<p style="padding:20px">تعذّر تشغيل النظام: '+esc(e.message)+'</p>'});
+function saveSes(){if(!S.user)return;try{sessionStorage.setItem('qp_ses',JSON.stringify({u:S.user.id,p:S.page,c:S.cart,t:S.orderType,at:Date.now()}))}catch(e){}}
+addEventListener('pagehide',saveSes);addEventListener('beforeunload',saveSes);document.addEventListener('visibilitychange',()=>{if(document.hidden)saveSes()});setInterval(saveSes,5000);
+async function restoreSes(){try{const x=JSON.parse(sessionStorage.getItem('qp_ses')||'null');if(!x||Date.now()-x.at>12*3600e3)return;const u=await get('users',x.u);if(!u||u._del)return;S.user=u;if(Array.isArray(x.c))S.cart=x.c;if(x.t)S.orderType=x.t;S.page=x.p||'pos';$('#login').classList.add('hide');$('#app').classList.remove('hide');render()}catch(e){}}
+init().then(restoreSes).catch(e=>{document.body.innerHTML='<p style="padding:20px">تعذّر تشغيل النظام: '+esc(e.message)+'</p>'});
 </script>
 </body>
 </html>
