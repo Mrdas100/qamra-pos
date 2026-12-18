@@ -16,6 +16,10 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 /* VOICE: warm, quiet café counter. IDEA: a menu printed on fine paper with one burgundy stamp. PICTURE: product photos + big numbers. COLOUR/TYPE: DESIGN.md (shahi-qamra). LAYOUT: grid left, receipt-like cart right. */
+.prbtn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:6px 18px;border-radius:999px;border:2px solid #1E7A4C;background:#E8F5EE;color:#1E7A4C;font-weight:700;font-size:17px;white-space:nowrap;flex:0 0 auto}
+.prbtn .pi{font-size:24px}.prbtn.off{background:#B3261E;border-color:#B3261E;color:#fff;font-size:19px;animation:prpulse 1.4s ease-in-out infinite}.prbtn.hide{display:none}
+@keyframes prpulse{50%{box-shadow:0 0 0 8px rgba(179,38,30,.25)}}
+@media(max-width:760px){.prbtn{min-height:44px;padding:4px 12px;font-size:15px}.prbtn.off{font-size:16px}}
 .callbox{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--b);color:#fff;border-radius:16px;padding:14px 16px;margin-bottom:8px;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:pulse 1.2s ease-in-out 3}.callbox b{font-size:20px;display:block}.callbox small{opacity:.8}.callbox button.p{background:var(--g)!important;color:var(--b)!important;min-width:72px;font-weight:700}#calls{position:fixed;top:calc(env(safe-area-inset-top) + 70px);left:12px;right:12px;z-index:80;max-width:520px;margin:0 auto}@keyframes pulse{50%{transform:scale(1.03)}}
 .badge{background:var(--bad);color:#fff;border-radius:999px;padding:1px 8px;font-size:12px;margin-inline-start:4px}.ordgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:12px}.ord table td{padding:6px 4px}
 :root{--b:#5C1A28;--b2:#4A1520;--bs:#F3E7E4;--g:#C79A5A;--gs:#F5EBDD;--c:#FAF7F2;--w:#fff;--sunk:#F2ECE3;--t:#21161A;--m:#7A6D66;--f:#A89C94;--ok:#1E7A4C;--oks:#E4F3EA;--bad:#B3261E;--bads:#FBE9E7;--line:#ECE4D8;--r:12px;--rc:16px;--rs:22px}
@@ -122,7 +126,7 @@ th{background:transparent;color:var(--m);font-size:12px;font-weight:600}
 <header>
 <span class="logo"><img src="logo.png" alt="شاهي قمرا" style="height:30px;display:block"></span>
 <nav id="nav"></nav>
-<span class="who" id="syncSt" title="المزامنة">⚪</span><span class="who" id="who"></span>
+<button id="prBtn" class="prbtn hide" onclick="prBtnClick()"><span class="pi">🖨️</span><span id="prTxt">الطابعة</span></button><span class="who" id="syncSt" title="المزامنة">⚪</span><span class="who" id="who"></span>
 <button class="o" onclick="logout()">خروج</button>
 </header>
 <main id="main"></main>
@@ -2714,8 +2718,10 @@ let PENDING=null;
 function printFail(bytes){PENDING=bytes||null;usbChip(true);modal(`<h3>🖨️ الطابعة غير متصلة</h3><p>اضغط "توصيل الطابعة" ثم اختر الطابعة من القائمة.</p><p style="color:var(--m);font-size:14px">إذا ما ظهرت: تأكد إن الطابعة شغالة وكيبل USB موصول.</p><div class="row"><button class="o" onclick="closeModal()">لاحقاً</button><button class="p" onclick="usbReconnect()">توصيل الطابعة</button></div>`)}
 async function usbReconnect(){closeModal();try{if(!navigator.usb)throw new Error('افتح الكاشير من Chrome');const d=await navigator.usb.requestDevice({filters:[]});USBDEV=d;await usbOpen(d);usbChip(false);toast('تم توصيل الطابعة ✓');
  if(PENDING){const b=PENDING;PENDING=null;try{await sendUSB(b)}catch(e){printFail(b)}}}catch(e){if(e.name!=='NotFoundError')toast('تعذّر: '+e.message);usbChip(true)}}
-function usbChip(show){let c=$('#usbChip');if(!show){if(c)c.remove();return}if(c)return;c=document.createElement('button');c.id='usbChip';c.textContent='🖨️ توصيل الطابعة';c.onclick=usbReconnect;c.style.cssText='position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:14px;z-index:70;background:var(--bad);color:#fff;border-radius:999px;padding:12px 18px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.2)';document.body.appendChild(c)}
-async function usbPair(){try{if(!navigator.usb)throw new Error('المتصفح لا يدعم USB — افتح الكاشير من Chrome');const d=await navigator.usb.requestDevice({filters:[]});USBDEV=d;await usbOpen(d);toast('تم ربط الطابعة: '+(d.productName||'USB'));const c=prCfg();c.mode='usb';setPrCfg(c);render()}catch(e){if(e.name!=='NotFoundError')toast('تعذّر الربط: '+e.message)}}
+let PRSTATE='?';
+function usbChip(bad){PRSTATE=bad?'off':'on';const b=$('#prBtn');if(!b)return;if(prCfg().mode!=='usb'){b.classList.add('hide');return}b.classList.remove('hide');b.classList.toggle('off',!!bad);$('#prTxt').textContent=bad?'توصيل الطابعة':'الطابعة متصلة'}
+async function prBtnClick(){if(PRSTATE==='on'){try{await sendUSB(new Uint8Array([0x1B,0x40]));toast('الطابعة متصلة وجاهزة ✓')}catch(e){usbChip(true);usbReconnect()}}else usbReconnect()}
+async function usbPair(){try{if(!navigator.usb)throw new Error('المتصفح لا يدعم USB — افتح الكاشير من Chrome');const d=await navigator.usb.requestDevice({filters:[]});USBDEV=d;await usbOpen(d);const c=prCfg();c.mode='usb';setPrCfg(c);usbChip(false);toast('تم ربط الطابعة: '+(d.productName||'USB'));render()}catch(e){if(e.name!=='NotFoundError')toast('تعذّر الربط: '+e.message)}}
 async function sendUSB(bytes){
  const go=async()=>{const d=await usbDevice();for(let i=0;i<bytes.length;i+=16384){const r=await d.transferOut(d._ep,bytes.subarray(i,i+16384));if(r.status!=='ok')throw new Error('USB '+r.status)}};
  try{await go()}catch(e){ // self-heal: drop the handle, reopen (with reset) and try once more
