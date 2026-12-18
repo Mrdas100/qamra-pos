@@ -2664,7 +2664,7 @@ function payDlg(){if(!S.shift){openShiftDlg();return}const t=totals();
  else{pm.innerHTML=`<label>نقدي</label><input id="sc" type="number" inputmode="decimal" value="0"><label>شبكة</label><input id="sk" type="number" value="${f2(t.total)}" disabled>`;$('#sc').oninput=()=>{$('#sk').value=f2(Math.max(0,t.total-(+$('#sc').value||0)))}}};
  document.querySelectorAll('#mbox .seg button').forEach(b=>b.onclick=()=>{mode=b.dataset.m;document.querySelectorAll('#mbox .seg button').forEach(x=>x.classList.toggle('on',x===b));draw()});draw();
  $('#payOk').onclick=async()=>{let pay;if(mode==='cash'){const rcv=+$('#rcv').value||0;if(rcv<t.total-0.001){toast('المبلغ المستلم أقل من الإجمالي');return}pay={cash:t.total,card:0,received:r2(rcv),change:r2(rcv-t.total)}}else if(mode==='card')pay={cash:0,card:t.total};else{const c=Math.min(t.total,Math.max(0,+$('#sc').value||0));pay={cash:r2(c),card:r2(t.total-c)}}
-  $('#payOk').disabled=true;const sale=await createSale(pay,mode);closeModal();clearCart();toast('تم البيع — '+sale.no);if(!S.settings.printAuto)printKitchen(sale);if(S.settings.printAuto)printSale(sale,true);else if((sale.pay.cash||0)>0&&prCfg().mode==='rawbt'&&prCfg().drawer)sendBytes(new Uint8Array([0x1B,0x40,0x1B,0x70,0x00,0x19,0xFA]))}
+  $('#payOk').disabled=true;const sale=await createSale(pay,mode);closeModal();clearCart();toast('تم البيع — '+sale.no);if(S.settings.printAuto)printSale(sale,true);else if((sale.pay.cash||0)>0&&prCfg().mode==='rawbt'&&prCfg().drawer)sendBytes(new Uint8Array([0x1B,0x40,0x1B,0x70,0x00,0x19,0xFA]))}
 }
 async function createSale(pay,mode,base){
  const st=S.settings;const now=new Date();const isRet=!!base;
@@ -2771,8 +2771,8 @@ function kitchenLines(s){const kc=new Set(kitchenCats());const pc=Object.fromEnt
 function kitchenRows(s,L){const R=[{c:'طلب المطبخ',b:1,sz:36},{c:s.orderType+(s.table?' · طاولة '+s.table:''),b:1,sz:30},{hr:1},{r:'رقم الفاتورة',l:s.no},{r:'الوقت',l:tstr(s.at).slice(11)},{r:'الكاشير',l:s.user},{hr:1}];L.forEach((l,i)=>{if(i)R.push({gap:6});R.push({r:l.name,l:'×'+l.qty,b:1,sz:30});if(l.note)R.push({r:'— '+l.note,l:'',sz:22})});if(s.note)R.push({hr:1},{c:'ملاحظة: '+s.note,b:1,sz:24});R.push({hr:1},{gap:20});return R}
 function kitchenHTML(s,L){return `<div class="rc" style="font-size:16px"><h2 style="text-align:center;margin:4px 0">طلب المطبخ</h2><div style="text-align:center;font-weight:700">${esc(s.orderType)}</div><hr>رقم الفاتورة: ${esc(s.no)}<br>الوقت: ${tstr(s.at).slice(11)}<hr>${L.map(l=>`<div style="font-size:20px;font-weight:700">${l.qty} × ${esc(l.name)}</div>${l.note?`<div>— ${esc(l.note)}</div>`:''}`).join('')}${s.note?`<hr><b>ملاحظة: ${esc(s.note)}</b>`:''}</div>`}
 async function printKitchen(s){if(S.settings.kitchenOn===false||s.type!=='sale')return;if(!['rawbt','net','usb'].includes(prCfg().mode)&&S.settings.printAuto&&!s._manual)return;const L=kitchenLines(s);if(!L.length)return;await printDoc(kitchenRows(s,L),kitchenHTML(s,L))}
-async function printSale(s,first){const cfg=prCfg();if(!['rawbt','net','usb'].includes(cfg.mode)){let h=receiptHTML(s);if(first&&S.settings.kitchenOn!==false&&s.type==='sale'){const L=kitchenLines(s);if(L.length)h+='<div style="break-before:page;page-break-before:always"></div>'+kitchenHTML(s,L)}printHTML(h);return}
- await printDoc(receiptRows(s),receiptHTML(s),{drawer:first&&s.type==='sale'&&(s.pay.cash||0)>0});if(first)await printKitchen(s)}
+async function printSale(s,first){const cfg=prCfg();if(!['rawbt','net','usb'].includes(cfg.mode)){let h=receiptHTML(s);if(S.settings.kitchenOn!==false&&s.type==='sale'){const L=kitchenLines(s);if(L.length)h+='<div style="break-before:page;page-break-before:always"></div>'+kitchenHTML(s,L)}printHTML(h);return}
+ await printDoc(receiptRows(s),receiptHTML(s),{drawer:first&&s.type==='sale'&&(s.pay.cash||0)>0});await printKitchen({...s,_manual:1})}
 
 
 // ---------- historical (imported) daily summaries ----------
