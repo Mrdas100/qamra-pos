@@ -2702,7 +2702,7 @@ function b64of(bytes){let s='';for(let i=0;i<bytes.length;i+=8192)s+=String.from
 // ---- WebUSB (Chrome on Android/PC): print straight to a USB receipt printer, no extra app ----
 let USBDEV=null;
 async function usbDevice(){if(!navigator.usb)throw new Error('المتصفح لا يدعم USB — استخدم Chrome');if(USBDEV&&USBDEV.opened)return USBDEV;
- const ds=await navigator.usb.getDevices();USBDEV=ds[0]||null;if(!USBDEV)throw new Error('اربط الطابعة أولاً من الإعدادات');await usbOpen(USBDEV);return USBDEV}
+ const ds=await navigator.usb.getDevices();USBDEV=ds[0]||null;if(!USBDEV){const e=new Error('غير متصلة');e.nopair=true;throw e}await usbOpen(USBDEV);return USBDEV}
 async function usbOpen(d){if(!d.opened)await d.open();if(d.configuration===null)await d.selectConfiguration(1);
  const find=()=>{for(const it of d.configuration.interfaces)for(const alt of it.alternates){const ep=alt.endpoints.find(e=>e.direction==='out'&&e.type==='bulk');if(ep)return{it,ep}}return null};
  const f=find();if(!f)throw new Error('الجهاز المختار ليس طابعة — اختر الطابعة من القائمة');
@@ -2710,18 +2710,22 @@ async function usbOpen(d){if(!d.opened)await d.open();if(d.configuration===null)
    try{await d.reset()}catch(_){}try{if(!d.opened)await d.open();if(d.configuration===null)await d.selectConfiguration(1);await d.claimInterface(f.it.interfaceNumber)}
    catch(e2){throw new Error('الطابعة مشغولة ببرنامج ثاني (مثل RawBT أو تبويب كاشير ثاني) — سكّره وافصل كيبل USB ورجّعه ثم اربط من جديد')}}}
  d._ep=f.ep.endpointNumber}
-function printFail(){modal(`<h3>⚠️ الطابعة لم تطبع</h3><p>تأكد إن الطابعة شغالة وفيها ورق، وإن كيبل USB موصول.</p><p style="color:var(--m)">الفاتورة محفوظة — تقدر تعيد طباعتها من صفحة الفواتير.</p><button class="p" style="width:100%" onclick="closeModal()">حسناً</button>`)}
+let PENDING=null;
+function printFail(bytes){PENDING=bytes||null;usbChip(true);modal(`<h3>🖨️ الطابعة غير متصلة</h3><p>اضغط "توصيل الطابعة" ثم اختر الطابعة من القائمة.</p><p style="color:var(--m);font-size:14px">إذا ما ظهرت: تأكد إن الطابعة شغالة وكيبل USB موصول.</p><div class="row"><button class="o" onclick="closeModal()">لاحقاً</button><button class="p" onclick="usbReconnect()">توصيل الطابعة</button></div>`)}
+async function usbReconnect(){closeModal();try{if(!navigator.usb)throw new Error('افتح الكاشير من Chrome');const d=await navigator.usb.requestDevice({filters:[]});USBDEV=d;await usbOpen(d);usbChip(false);toast('تم توصيل الطابعة ✓');
+ if(PENDING){const b=PENDING;PENDING=null;try{await sendUSB(b)}catch(e){printFail(b)}}}catch(e){if(e.name!=='NotFoundError')toast('تعذّر: '+e.message);usbChip(true)}}
+function usbChip(show){let c=$('#usbChip');if(!show){if(c)c.remove();return}if(c)return;c=document.createElement('button');c.id='usbChip';c.textContent='🖨️ توصيل الطابعة';c.onclick=usbReconnect;c.style.cssText='position:fixed;bottom:calc(14px + env(safe-area-inset-bottom));left:14px;z-index:70;background:var(--bad);color:#fff;border-radius:999px;padding:12px 18px;font-weight:700;box-shadow:0 6px 18px rgba(0,0,0,.2)';document.body.appendChild(c)}
 async function usbPair(){try{if(!navigator.usb)throw new Error('المتصفح لا يدعم USB — افتح الكاشير من Chrome');const d=await navigator.usb.requestDevice({filters:[]});USBDEV=d;await usbOpen(d);toast('تم ربط الطابعة: '+(d.productName||'USB'));const c=prCfg();c.mode='usb';setPrCfg(c);render()}catch(e){if(e.name!=='NotFoundError')toast('تعذّر الربط: '+e.message)}}
 async function sendUSB(bytes){
  const go=async()=>{const d=await usbDevice();for(let i=0;i<bytes.length;i+=16384){const r=await d.transferOut(d._ep,bytes.subarray(i,i+16384));if(r.status!=='ok')throw new Error('USB '+r.status)}};
  try{await go()}catch(e){ // self-heal: drop the handle, reopen (with reset) and try once more
   try{if(USBDEV&&USBDEV.opened)await USBDEV.close()}catch(_){}USBDEV=null;await new Promise(r=>setTimeout(r,400));await go()}}
 if(navigator.usb){
- navigator.usb.addEventListener('disconnect',e=>{if(USBDEV&&e.device===USBDEV)USBDEV=null});
- navigator.usb.addEventListener('connect',e=>{if(prCfg().mode==='usb'){USBDEV=e.device;usbOpen(e.device).catch(()=>{USBDEV=null})}});
- setTimeout(()=>{if(prCfg().mode==='usb')usbDevice().catch(()=>{})},1500); // warm up on start so the first receipt prints instantly
+ navigator.usb.addEventListener('disconnect',e=>{if(USBDEV&&e.device===USBDEV){USBDEV=null;if(prCfg().mode==='usb')usbChip(true)}});
+ navigator.usb.addEventListener('connect',e=>{if(prCfg().mode==='usb'){USBDEV=e.device;usbOpen(e.device).then(()=>usbChip(false)).catch(()=>{USBDEV=null})}});
+ setTimeout(()=>{if(prCfg().mode==='usb')usbDevice().then(()=>usbChip(false)).catch(()=>usbChip(true))},1500); // warm up on start so the first receipt prints instantly
 }
-async function sendBytes(bytes){const cfg=prCfg();if(cfg.mode==='usb'){try{await sendUSB(bytes)}catch(e){USBDEV=null;printFail()}return}
+async function sendBytes(bytes){const cfg=prCfg();if(cfg.mode==='usb'){try{await sendUSB(bytes);usbChip(false)}catch(e){USBDEV=null;printFail(bytes)}return}
  if(cfg.mode==='net'){if(!isNative()){toast('الطباعة بالشبكة تشتغل من تطبيق الآيفون فقط');return}if(!cfg.ip){toast('أدخل عنوان IP للطابعة في الإعدادات');return}try{await Capacitor.Plugins.RawPrinter.send({host:cfg.ip,port:+cfg.port||9100,data:b64of(bytes)})}catch(e){toast('تعذّر الاتصال بالطابعة: '+(e.message||e))}}else sendRawBT(bytes)}
 async function printDoc(rows,html,opts={}){const cfg=prCfg();try{await Promise.race([Promise.all(['400 22px','700 22px','700 32px'].map(f=>document.fonts.load(f+' "IBM Plex Sans Arabic"','شاهي 12.00'))),new Promise(r=>setTimeout(r,2500))])}catch(e){}await Promise.all(rows.filter(r=>r.img).map(r=>loadImg(r.img)));if(cfg.mode==='rawbt'||cfg.mode==='net'||cfg.mode==='usb'){try{await sendBytes(canvasToEscpos(drawDoc(rows),{drawer:!!opts.drawer&&cfg.drawer}))}catch(e){toast('تعذّرت الطباعة المباشرة: '+e.message)}}else printHTML(html)}
 function receiptRows(s){const st=S.settings,ret=s.type==='return',A=v=>f2(Math.abs(v));const R=[];if(st.rcHead)R.push({img:st.rcHead},{gap:6});R.push({c:st.name,b:1,sz:34},{c:st.legal,sz:20},{c:st.address,sz:20});if(st.phone)R.push({c:st.phone,sz:20});R.push({c:'الرقم الضريبي: '+st.vat,sz:20});if(st.cr)R.push({c:'س.ت: '+st.cr,sz:20});
