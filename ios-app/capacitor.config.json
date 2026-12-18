@@ -3,7 +3,7 @@
   "appName": "كاشير قمرا",
   "webDir": "www",
   "server": {
-    "url": "https://mrdas100.github.io/qamra-pos/?p=I",
+    "url": "https://web-production-8a03b3cd.up.railway.app/?p=I",
     "errorPath": "index.html"
   },
   "ios": {

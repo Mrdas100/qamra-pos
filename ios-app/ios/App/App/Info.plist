@@ -72,7 +72,7 @@
 	<true/>
 	<key>WKAppBoundDomains</key>
 	<array>
-		<string>mrdas100.github.io</string>
+		<string>web-production-8a03b3cd.up.railway.app</string>
 	</array>
 </dict>
 </plist>
