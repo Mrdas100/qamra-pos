@@ -2499,29 +2499,49 @@ async function urlPrefix(){const v=(new URLSearchParams(location.search).get('p'
 async function chain(){return (await kv('chain'))||{seq:0,icv:0,pih:DEF_SETTINGS.pih,prefix:(await kv('devPrefix'))||'A'}}
 
 // ---------- cloud sync (Firebase) ----------
-const FB_CONFIG={apiKey:"AIzaSyB81r-hrXTbL999S_IQzATZXTb8ekuqVuQ",authDomain:"qamra-pos.firebaseapp.com",projectId:"qamra-pos",storageBucket:"qamra-pos.firebasestorage.app",messagingSenderId:"879594097940",appId:"1:879594097940:web:7e670cca46592cd93d0601"};
-const Sync={fs:null,auth:null,user:null,unsubs:[],ready:false,
+const API_BASE=/github\.io$/.test(location.hostname)?'https://web-production-8a03b3cd.up.railway.app':'';
+const Sync={user:null,ready:false,es:null,
  st(t,c){const e=$('#syncSt');if(e){e.textContent=c;e.title=t}},
- load(src){return new Promise((res,rej)=>{const x=document.createElement('script');x.src=src;x.onload=res;x.onerror=rej;document.head.appendChild(x)})},
- async start(){if(!FB_CONFIG||!FB_CONFIG.apiKey){this.st('المزامنة غير مفعّلة','⚪');return}
-  try{const V='https://www.gstatic.com/firebasejs/10.12.2/';await this.load(V+'firebase-app-compat.js');await this.load(V+'firebase-auth-compat.js');await this.load(V+'firebase-firestore-compat.js')}catch(e){this.st('لا يوجد اتصال — يعمل محلياً','🟠');return}
-  firebase.initializeApp(FB_CONFIG);this.auth=firebase.auth();this.fs=firebase.firestore();
-  try{await this.fs.enablePersistence({synchronizeTabs:true})}catch(e){}
-  this.auth.onAuthStateChanged(u=>{this.user=u;this.unsubs.forEach(f=>f());this.unsubs=[];if(u){this.ready=true;this.st('متصل: '+u.email,'🟢');this.listen();listenOrders();listenCalls();this.flush()}else{this.ready=false;this.st('سجّل دخول المزامنة من الإعدادات','🔴')}})},
+ tok(){try{return localStorage.getItem('qp_tok')}catch(e){return null}},
+ async api(path,opt={}){const h={'content-type':'application/json'};const t=this.tok();if(t)h.authorization='Bearer '+t;
+  const r=await fetch(API_BASE+path,{...opt,headers:h});
+  if(r.status===401){this.ready=false;this.user=null;try{localStorage.removeItem('qp_tok')}catch(e){}this.st('سجّل دخول المزامنة من الإعدادات','🔴');throw new Error('غير مسجّل')}
+  const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||('HTTP '+r.status));return j},
+ async start(){const t=this.tok();if(!t){this.st('سجّل دخول المزامنة من الإعدادات','🔴');return}
+  this.user={email:localStorage.getItem('qp_email')||''};this.ready=true;this.st('متصل: '+this.user.email,'🟢');
+  this.connect();this.pull();this.flush();loadLive()},
+ connect(){if(this.es)this.es.close();if(!window.EventSource)return setInterval(()=>this.pull(),8000);
+  const es=new EventSource(API_BASE+'/api/stream?token='+encodeURIComponent(this.tok()));this.es=es;
+  es.onopen=()=>{this.st('متصل: '+this.user.email,'🟢');this.pull();loadLive()};
+  es.onmessage=()=>{this.pull();loadLive()};
+  es.onerror=()=>{if(!this.ready)return es.close();this.st('انقطع الاتصال — يعمل محلياً','🟠')}},
+ async pull(){if(!this.ready)return;if(this._pl){this._ag=true;return}this._pl=true;const touched=new Set();
+  try{let since=(await kv('rseq'))||0;for(;;){const r=await this.api('/api/pull?since='+since);
+    for(const x of r.docs){if(await this.apply(x.c,x.d))touched.add(x.c)}
+    since=r.last;await kv('rseq',since);if(!r.more)break}
+   if(touched.size)await this.refresh(touched)}
+  catch(e){console.warn('pull',e);if(this.ready)this.st('خطأ مزامنة: '+e.message,'🟠')}
+  finally{this._pl=false;if(this._ag){this._ag=false;this.pull()}}},
+ async apply(st,r){if(st==='meta'){if(r.id==='settings'){const loc=(await kv('settingsU'))||0;if(r._u>loc){const{_u,id,_d,...rest}=r;S.settings={...S.settings,...rest};await kv('settings',S.settings);await kv('settingsU',r._u);return true}}return false}
+  if(!SYNC.includes(st))return false;const loc=await get(st,r.id);if(!loc||(loc._u||0)<r._u){await putL(st,r);return true}return false},
+ async refresh(t){if(t.has('cats')||t.has('products'))await reloadCatalog();
+  if(t.has('shifts')){await refreshShift();if(S.user&&S.page==='pos'){$('#who').textContent=S.user.name+(S.shift?' · وردية مفتوحة':' · لا توجد وردية');if(S.shift&&!$('#modal').classList.contains('hide')&&$('#osOk'))closeModal()}}
+  if(S.user&&S.page!=='pos')render();else if(S.user&&S.page==='pos'&&(t.has('cats')||t.has('products'))&&$('#cats')){drawCats();drawGrid()}},
  clean(v){return JSON.parse(JSON.stringify(v))},
  _lk:Promise.resolve(),ob(fn){const r=this._lk.then(fn);this._lk=r.catch(()=>{});return r},
  async push(store,v){const c=this.clean(v);await this.ob(async()=>{const q=(await kv('outbox'))||{};q[store+'/'+v.id]=c;await kv('outbox',q)});this.flush()},
- async flush(){if(!this.ready||this._fl)return;this._fl=true;try{const q=(await kv('outbox'))||{};const keys=Object.keys(q);for(let i=0;i<keys.length;i+=400){const b=this.fs.batch();keys.slice(i,i+400).forEach(k=>{const [st,id]=k.split('/');b.set(this.fs.collection(st).doc(id),q[k])});await b.commit()}
-  const q2=await this.ob(async()=>{const q2=(await kv('outbox'))||{};keys.forEach(k=>{if(q2[k]&&q2[k]._u===q[k]._u)delete q2[k]});await kv('outbox',q2);return q2});if(Object.keys(q2).length)setTimeout(()=>{this._fl=false;this.flush()},500)}catch(e){console.warn('sync',e);this.st('خطأ مزامنة: '+e.message,'🟠');setTimeout(()=>{this._fl=false;this.flush()},15000);return}this._fl=false},
- listen(){const since=async s=>((await kv('since'))||{})[s]||0;
-  [...SYNC,'meta'].forEach(async st=>{const t=await since(st);const un=this.fs.collection(st).where('_u','>',t).onSnapshot(async snap=>{let mx=t,touched=false;for(const ch of snap.docChanges()){const r=ch.doc.data();if(r._u>mx)mx=r._u;
-    if(st==='meta'){if(r.id==='settings'){const loc=(await kv('settingsU'))||0;if(r._u>loc){const{_u,id,...rest}=r;S.settings={...S.settings,...rest};await kv('settings',S.settings);await kv('settingsU',r._u);touched=true}}continue}
-    const loc=await get(st,r.id);if(!loc||(loc._u||0)<r._u){await putL(st,r);touched=true}}
-   const sm=(await kv('since'))||{};if(mx>(sm[st]||0)){sm[st]=mx;await kv('since',sm)}
-   if(touched){if(st==='cats'||st==='products')await reloadCatalog();if(st==='shifts'){await refreshShift();if(S.user&&S.page==='pos'){$('#who').textContent=S.user.name+(S.shift?' · وردية مفتوحة':' · لا توجد وردية');if(S.shift&&!$('#modal').classList.contains('hide')&&$('#osOk'))closeModal()}}if(S.user&&!['pos'].includes(S.page))render();else if(S.user&&S.page==='pos'&&(st==='cats'||st==='products')){drawCats&&$('#cats')&&(drawCats(),drawGrid())}}},e=>this.st('خطأ مزامنة: '+e.message,'🟠'));this.unsubs.push(un)})},
- async login(email,pw){await this.auth.signInWithEmailAndPassword(email,pw)},
- async logout(){await this.auth.signOut()},
- async uploadAll(){const q=(await kv('outbox'))||{};for(const st of SYNC){for(const r of await P(tx(st).getAll())){if(!r._u)r._u=Date.now();q[st+'/'+r.id]=this.clean(r)}}q['meta/settings']=this.clean({id:'settings',...S.settings,_u:Date.now()});await this.ob(async()=>{const q0=(await kv('outbox'))||{};await kv('outbox',{...q0,...q})});await this.flush()}
+ async flush(){if(!this.ready||this._fl)return;this._fl=true;
+  try{const q=(await kv('outbox'))||{};const keys=Object.keys(q);
+   for(let i=0;i<keys.length;){let n=0,sz=0;const docs=[];while(i<keys.length&&n<150&&sz<4e6){const k=keys[i++];const c=k.slice(0,k.indexOf('/'));docs.push({c,d:q[k]});sz+=JSON.stringify(q[k]).length;n++}
+    await this.api('/api/push',{method:'POST',body:JSON.stringify({docs})})}
+   const q2=await this.ob(async()=>{const q2=(await kv('outbox'))||{};keys.forEach(k=>{if(q2[k]&&q2[k]._u===q[k]._u)delete q2[k]});await kv('outbox',q2);return q2});
+   if(this.ready)this.st('متصل: '+this.user.email,'🟢');
+   if(Object.keys(q2).length)setTimeout(()=>{this._fl=false;this.flush()},500);else this._fl=false}
+  catch(e){console.warn('sync',e);if(this.ready)this.st('خطأ مزامنة — سيعاد المحاولة','🟠');setTimeout(()=>{this._fl=false;this.flush()},15000)}},
+ async login(email,pw){const r=await fetch(API_BASE+'/api/login',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({email,password:pw})});const j=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(j.error||'فشل الدخول');localStorage.setItem('qp_tok',j.token);localStorage.setItem('qp_email',j.email);await this.start()},
+ async logout(){this.ready=false;this.user=null;if(this.es)this.es.close();localStorage.removeItem('qp_tok');this.st('سجّل دخول المزامنة من الإعدادات','🔴')},
+ async uploadAll(){const q={};for(const st of SYNC){for(const r of await P(tx(st).getAll())){if(!r._u)r._u=Date.now();q[st+'/'+r.id]=this.clean(r)}}q['meta/settings']=this.clean({id:'settings',...S.settings,_u:Date.now()});await this.ob(async()=>{const q0=(await kv('outbox'))||{};await kv('outbox',{...q0,...q})});await this.flush()}
 };
 
 // ---------- login ----------
@@ -2549,11 +2569,15 @@ document.addEventListener('pointerdown',()=>ac(),{passive:true});
 function chime(){const a=ac();if(!a)return;const notes=[659,784,988,784,659,784,988,1175];notes.forEach((f,i)=>{const t=a.currentTime+i*0.4;const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.35,t+0.03);g.gain.exponentialRampToValueAtTime(0.0001,t+0.55);o.start(t);o.stop(t+0.6)})}
 function beep(){try{const a=ac();if(!a)return;[0,0.25].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.25,a.currentTime+t);g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+t+0.2);o.start(a.currentTime+t);o.stop(a.currentTime+t+0.22)})}catch(e){}}
 S.calls=[];
-function listenCalls(){if(!Sync.fs)return;const un=Sync.fs.collection('calls').where('status','==','new').onSnapshot(snap=>{const prev=new Set(S.calls.map(c=>c.id));S.calls=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.ts||0)-(b.ts||0));if(S.calls.some(c=>!prev.has(c.id)))chime();drawCalls()},e=>console.warn('calls',e));Sync.unsubs.push(un)}
+async function loadLive(){if(!Sync.ready)return;try{const r=await Sync.api('/api/live');
+ const po=new Set(S.orders.map(o=>o.id)),pc=new Set(S.calls.map(c=>c.id)),first=!loadLive.done;loadLive.done=true;
+ S.orders=r.orders.sort((a,b)=>(a.ts||0)-(b.ts||0));S.calls=r.calls.sort((a,b)=>(a.ts||0)-(b.ts||0));
+ const fo=S.orders.filter(o=>!po.has(o.id)),fc=S.calls.filter(c=>!pc.has(c.id));
+ if(fc.length&&!first)chime();if(fo.length&&!first&&S.user){beep();toast('طلب جديد من طاولة '+fo.map(o=>o.table).join('، '))}
+ drawCalls();if(S.user){drawNav();if(S.page==='orders')render()}}catch(e){console.warn('live',e)}}
 function drawCalls(){let el=$('#calls');if(!el){el=document.createElement('div');el.id='calls';document.body.appendChild(el)}
  el.innerHTML=S.calls.map(c=>`<div class="callbox"><div><b>🔔 طاولة ${esc(String(c.table))} تحتاج مساعدة</b><small>${c.ts?tstr(new Date(c.ts)).slice(11):''}</small></div><button class="p" onclick="callDone('${c.id}')">تم</button></div>`).join('')}
-async function callDone(id){try{await Sync.fs.collection('calls').doc(id).update({status:'done',by:S.user?S.user.name:'',done:Date.now()})}catch(e){toast(e.message)}}
-function listenOrders(){if(!Sync.fs)return;const un=Sync.fs.collection('orders').where('status','==','new').onSnapshot(snap=>{const prev=new Set(S.orders.map(o=>o.id));S.orders=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>(a.ts||0)-(b.ts||0));const fresh=S.orders.filter(o=>!prev.has(o.id));if(fresh.length&&S.user){beep();toast('طلب جديد من طاولة '+fresh.map(o=>o.table).join('، '))}if(S.user){drawNav();if(S.page==='orders')render()}},e=>console.warn('orders',e));Sync.unsubs.push(un)}
+async function callDone(id){const c=S.calls.find(x=>x.id===id);if(!c)return;S.calls=S.calls.filter(x=>x.id!==id);drawCalls();await Sync.push('calls',{...c,status:'done',by:S.user?S.user.name:'',done:Date.now(),_u:Date.now()})}
 async function renderOrders(m){const l=S.orders||[];
  m.innerHTML=`<div class="page"><h2>طلبات الطاولات</h2>${!Sync.ready?'<p style="color:var(--bad)">سجّل دخول المزامنة من الإعدادات لاستقبال الطلبات</p>':''}${l.length?`<div class="ordgrid">${l.map(o=>`<div class="card ord"><div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:22px">طاولة ${esc(String(o.table))}</b><small>${o.ts?tstr(new Date(o.ts)).slice(11):''}</small></div>${o.name?`<small>${esc(o.name)}</small>`:''}
  <table style="margin:8px 0">${(o.items||[]).map(i=>`<tr><td>${esc(i.name)}${i.size?' - '+esc(i.size):''}${i.note?`<br><small style="color:var(--m)">${esc(i.note)}</small>`:''}</td><td style="width:40px;text-align:center"><b>${i.qty}</b></td></tr>`).join('')}</table>
@@ -2563,10 +2587,10 @@ async function renderOrders(m){const l=S.orders||[];
 async function acceptOrder(id){const o=S.orders.find(x=>x.id===id);if(!o)return;if(!S.shift){toast('افتح وردية أولاً');go('pos');return}
  let miss=0;for(const i of o.items||[]){const p=S.products.find(x=>x.id===i.pid);if(!p){miss++;continue}const si=i.size?(p.sizes||[]).findIndex(z=>z.name===i.size):-1;const sz=si>=0?p.sizes[si]:null;S.cart.push({key:p.id+'|'+(sz?sz.name:'')+'|o'+id,pid:p.id,name:p.name+(sz?' - '+sz.name:''),price:sz?sz.price:p.price,qty:Math.max(1,Math.min(99,+i.qty||1)),note:i.note||''})}
  S.note=('طاولة '+o.table+(o.note?' — '+o.note:'')).slice(0,120);
- try{await Sync.fs.collection('orders').doc(id).update({status:'accepted',by:S.user.name,acc:Date.now()})}catch(e){toast('تعذّر تحديث الطلب: '+e.message)}
+ S.orders=S.orders.filter(x=>x.id!==id);await Sync.push('orders',{...o,status:'accepted',by:S.user.name,acc:Date.now(),_u:Date.now()});drawNav()
  if(miss)toast(miss+' صنف غير موجود في المنتجات');go('pos')}
-async function rejectOrder(id){confirmBox('رفض هذا الطلب؟',async()=>{try{await Sync.fs.collection('orders').doc(id).update({status:'rejected',by:S.user.name,acc:Date.now()})}catch(e){toast(e.message)}})}
-async function saveMenuPub(){S.settings.loyaltyUrl=$('#s_loy').value.trim();S.settings.loyaltyText=$('#s_loyT').value.trim();await saveSettings();if(!Sync.ready){toast('سجّل دخول المزامنة أولاً');return}try{await Sync.fs.collection('public').doc('menu').set({loyaltyUrl:S.settings.loyaltyUrl,loyaltyText:S.settings.loyaltyText,_u:Date.now()});toast('تم — يظهر في منيو الطاولات')}catch(e){toast(e.message)}}
+async function rejectOrder(id){confirmBox('رفض هذا الطلب؟',async()=>{const o=S.orders.find(x=>x.id===id);if(!o)return;S.orders=S.orders.filter(x=>x.id!==id);await Sync.push('orders',{...o,status:'rejected',by:S.user.name,acc:Date.now(),_u:Date.now()});drawNav();if(S.page==='orders')render()})}
+async function saveMenuPub(){S.settings.loyaltyUrl=$('#s_loy').value.trim();S.settings.loyaltyText=$('#s_loyT').value.trim();await saveSettings();toast(Sync.ready?'تم — يظهر في منيو الطاولات خلال دقيقة':'سجّل دخول المزامنة أولاً')}
 function tableQRs(){modal(`<h3>QR الطاولات</h3><label>عدد الطاولات</label><input id="tqN" type="number" value="${S.settings.tables||10}"><button class="p" style="width:100%;margin-top:12px" id="tqOk">طباعة</button>`);
  $('#tqOk').onclick=async()=>{const n=Math.max(1,Math.min(60,+$('#tqN').value||10));S.settings.tables=n;await saveSettings();closeModal();const base=location.origin+location.pathname.replace(/[^/]*$/,'')+'table.html?t=';
   const w=window.open('','_blank');if(!w){toast('اسمح بالنوافذ المنبثقة');return}
@@ -2818,13 +2842,13 @@ async function renderSettings(m){const st=S.settings;const prc=prCfg();const pre
  <label><input type="checkbox" id="pr_drawer" style="width:auto" ${prc.drawer?'checked':''}> فتح درج الكاش تلقائياً مع الدفع النقدي (الدرج موصول بالطابعة)</label>
  <div class="row" style="margin-top:10px"><button class="o" onclick="savePr()">حفظ إعداد الطابعة</button><button class="o" onclick="savePr();testPrint()">طباعة تجربة</button><button class="o" onclick="savePr();sendBytes(new Uint8Array([0x1B,0x40,0x1B,0x70,0x00,0x19,0xFA]))">فتح الدرج</button></div>
  <h2 style="margin-top:24px">المستخدمون</h2><table><tr><th>الاسم</th><th>الصلاحية</th><th>الرقم السري</th><th></th></tr>${users.map(u=>`<tr><td>${esc(u.name)}</td><td>${u.role==='admin'?'مدير':'كاشير'}</td><td>••••</td><td><button class="o" onclick="userDlg('${u.id}')">تعديل</button></td></tr>`).join('')}</table><button class="o" style="margin-top:8px" onclick="userDlg()">+ مستخدم</button>
- <h2 style="margin-top:24px">المزامنة السحابية</h2><p style="color:var(--m)">تربط كل الأجهزة (الكاشير وجوالك) على نفس البيانات. الحالة: <b>${Sync.user?'متصل — '+esc(Sync.user.email):FB_CONFIG&&FB_CONFIG.apiKey?'غير مسجّل':'غير مفعّلة'}</b> · رمز هذا الجهاز: ${DEV}</p>
- ${FB_CONFIG&&FB_CONFIG.apiKey?(Sync.user?`<div class="row"><button class="o" onclick="Sync.uploadAll().then(()=>toast('تم رفع كل البيانات'))">رفع كل بيانات هذا الجهاز</button><button class="o" onclick="Sync.logout().then(render)">تسجيل خروج المزامنة</button></div>`:`<div class="row"><input id="sy_e" type="email" placeholder="إيميل المزامنة"><input id="sy_p" type="password" placeholder="كلمة المرور"><button class="p" style="flex:0" id="syOk">دخول</button></div>`):''}
+ <h2 style="margin-top:24px">المزامنة السحابية</h2><p style="color:var(--m)">تربط كل الأجهزة (الكاشير وجوالك) على نفس البيانات. الحالة: <b>${Sync.user?'متصل — '+esc(Sync.user.email):'غير مسجّل'}</b> · رمز هذا الجهاز: ${DEV}</p>
+ ${(Sync.user?`<div class="row"><button class="o" onclick="Sync.uploadAll().then(()=>toast('تم رفع كل البيانات'))">رفع كل بيانات هذا الجهاز</button><button class="o" onclick="Sync.logout().then(render)">تسجيل خروج المزامنة</button></div>`:`<div class="row"><input id="sy_e" type="email" placeholder="إيميل المزامنة"><input id="sy_p" type="password" placeholder="كلمة المرور"><button class="p" style="flex:0" id="syOk">دخول</button></div>`)}
  <div class="row" style="margin-top:8px;align-items:end"><div><label>حرف ترقيم فواتير هذا الجهاز</label><input id="s_pref" maxlength="2" value="${esc(pref)}"></div><button class="o" style="flex:0" onclick="savePref()">حفظ</button></div>
  <h2 style="margin-top:24px">النسخ الاحتياطي</h2><p style="color:var(--m)">البيانات محفوظة على هذا الجهاز. خذ نسخة احتياطية يومياً واحفظها في مكان آمن. آخر نسخة: ${lastB?tstr(lastB):'لم تؤخذ بعد'}</p>
  <div class="row"><button class="g" onclick="backup()">تنزيل نسخة احتياطية</button><button class="o" onclick="$('#rf').click()">استرجاع نسخة</button></div><input type="file" id="rf" accept=".json" class="hide">
  <h2 style="margin-top:24px">الفوترة الإلكترونية (هيئة الزكاة)</h2><p style="color:var(--m)">الفواتير الحالية تحمل رمز QR المطلوب في المرحلة الأولى، ويُحفظ لكل فاتورة رقم UUID وعدّاد وسلسلة Hash جاهزة للربط. الربط مع منصة فاتورة (المرحلة الثانية) يُفعَّل لاحقاً. الفواتير المعلّقة للإرسال: <b id="zp">…</b></p></div>`;
- $('#rf').onchange=restore;$('#rh_f').onchange=async e=>{const f=e.target.files[0];if(f)setRcImg('rcHead',await resizeImgPNG(f,576))};$('#rf_f').onchange=async e=>{const f=e.target.files[0];if(f)setRcImg('rcFoot',await resizeImgPNG(f,576))};if($('#syOk'))$('#syOk').onclick=async()=>{try{await Sync.login($('#sy_e').value.trim(),$('#sy_p').value);toast('تم الاتصال');setTimeout(render,500)}catch(e){toast('فشل الدخول: '+e.code)}};$('#zp').textContent=(await all('sales')).filter(s=>s.zatca==='pending').length}
+ $('#rf').onchange=restore;$('#rh_f').onchange=async e=>{const f=e.target.files[0];if(f)setRcImg('rcHead',await resizeImgPNG(f,576))};$('#rf_f').onchange=async e=>{const f=e.target.files[0];if(f)setRcImg('rcFoot',await resizeImgPNG(f,576))};if($('#syOk'))$('#syOk').onclick=async()=>{try{await Sync.login($('#sy_e').value.trim(),$('#sy_p').value);toast('تم الاتصال');setTimeout(render,500)}catch(e){toast('فشل الدخول: '+e.message)}};$('#zp').textContent=(await all('sales')).filter(s=>s.zatca==='pending').length}
 function resizeImgPNG(file,max){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=max/im.width;const c=document.createElement('canvas');c.width=max;c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);ditherCanvas(c);res(c.toDataURL('image/png'))};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(file)})}
 async function setRcImg(k,v){S.settings[k]=v;await saveSettings();toast(v?'تم حفظ الصورة — جرّب طباعة تجربة':'تمت الإزالة');render()}
 function savePr(){setPrCfg({...prCfg(),mode:$('#pr_mode').value,drawer:$('#pr_drawer').checked,ip:$('#pr_ip').value.trim(),port:+$('#pr_port').value||9100});toast('تم حفظ إعداد الطابعة')}

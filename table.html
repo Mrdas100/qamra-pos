@@ -59,25 +59,24 @@ body.hasbar #call{bottom:calc(86px + env(safe-area-inset-bottom))}
 <div id="sheet" onclick="if(event.target===this)closeSheet()"><div class="bx" id="bx"></div></div>
 <button id="call" onclick="askCall()">🔔 نداء النادل</button>
 <div id="toast"></div>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 <script>
-const FB_CONFIG={apiKey:"AIzaSyB81r-hrXTbL999S_IQzATZXTb8ekuqVuQ",authDomain:"qamra-pos.firebaseapp.com",projectId:"qamra-pos",storageBucket:"qamra-pos.firebasestorage.app",messagingSenderId:"879594097940",appId:"1:879594097940:web:7e670cca46592cd93d0601"};
+const API=/github\.io$/.test(location.hostname)?'https://web-production-8a03b3cd.up.railway.app':'';
+async function api(p,o){const r=await fetch(API+p,o?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(o)}:undefined);const j=await r.json().catch(()=>({}));if(!r.ok)throw new Error(j.error||r.status);return j}
 const $=s=>document.querySelector(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const f2=n=>(Math.round(n*100)/100).toFixed(2);
 const T=parseInt(new URLSearchParams(location.search).get('t'),10);
-let cats=[],prods=[],cat='all',cart=[],db;
+let cats=[],prods=[],cat='all',cart=[];
 function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('on');clearTimeout(t._t);t._t=setTimeout(()=>t.classList.remove('on'),2000)}
 async function init(){
  if(!(T>=1&&T<=200)){$('#list').innerHTML='<div class="msg" style="grid-column:1/-1">امسح كود الطاولة من جديد</div>';return}
  $('#tb').textContent='طاولة '+T;
- firebase.initializeApp(FB_CONFIG);db=firebase.firestore();try{await db.enablePersistence()}catch(e){}
  const last=localStorage.getItem('qo_last');if(last){const o=JSON.parse(last);if(Date.now()-o.at<3*3600e3){watch(o.id);}}
- db.collection('public').doc('menu').get().catch(()=>null).then(d=>{const m=Object.assign({loyaltyUrl:'https://web-production-8c9ec.up.railway.app',loyaltyText:'انضم إلى نقاط الولاء واجمع أختامك — السادس علينا ☕'},(d&&d.data())||{});if(m&&m.loyaltyUrl&&/^https?:\/\//.test(m.loyaltyUrl)){$('#loy').href=m.loyaltyUrl;$('#loyT').textContent=m.loyaltyText||'انضم إلى نقاط الولاء';$('#loy').style.display='flex'}}).catch(()=>{});
- try{const [c,p]=await Promise.all([db.collection('cats').get(),db.collection('products').get()]);
-  cats=c.docs.map(d=>d.data()).filter(x=>!x._del).sort((a,b)=>(a.order||0)-(b.order||0));
-  prods=p.docs.map(d=>d.data()).filter(x=>!x._del&&x.active!==false&&(x.price>0||(x.sizes||[]).some(s=>s.price>0)));
+ try{const m=await api('/api/menu');
+  const pub=Object.assign({loyaltyUrl:'https://web-production-8c9ec.up.railway.app',loyaltyText:'انضم إلى نقاط الولاء واجمع أختامك — السادس علينا ☕'},Object.fromEntries(Object.entries(m.pub||{}).filter(([k,v])=>v)));
+  if(/^https?:\/\//.test(pub.loyaltyUrl)){$('#loy').href=pub.loyaltyUrl;$('#loyT').textContent=pub.loyaltyText;$('#loy').style.display='flex'}
+  cats=(m.cats||[]).filter(x=>!x._del).sort((a,b)=>(a.order||0)-(b.order||0));
+  prods=(m.products||[]).filter(x=>x.active!==false&&(x.price>0||(x.sizes||[]).some(s=>s.price>0)));
   cats=cats.filter(c=>prods.some(p=>p.cat===c.id));drawCats();drawList()}
  catch(e){$('#list').innerHTML='<div class="msg" style="grid-column:1/-1">تعذّر تحميل المنيو — تأكد من الإنترنت</div>'}}
 function drawCats(){$('#cats').innerHTML=[['all','الكل'],...cats.map(c=>[c.id,c.name])].map(([id,n])=>`<button class="${cat===id?'on':''}" onclick="cat='${id}';drawCats();drawList()">${esc(n)}</button>`).join('')}
@@ -99,15 +98,16 @@ function openCart(){if(!cart.length)return closeSheet();
 function qty(i,d){cart[i].qty+=d;if(cart[i].qty<=0)cart.splice(i,1);drawBar();drawList();openCart()}
 async function send(){const b=$('#send');b.disabled=true;b.textContent='جاري الإرسال…';
  const o={table:T,items:cart.slice(0,40).map(x=>({pid:x.pid,name:x.name,size:x.size,qty:Math.min(99,x.qty),note:''})),total:Math.round(total()*100)/100,note:($('#nt').value||'').trim().slice(0,200),name:($('#nm').value||'').trim().slice(0,40),status:'new',ts:Date.now()};
- try{const r=db.collection('orders').doc();await r.set(o);localStorage.setItem('qo_last',JSON.stringify({id:r.id,at:Date.now()}));cart=[];drawBar();drawList();watch(r.id)}
+ try{const r=await api('/api/orders',o);localStorage.setItem('qo_last',JSON.stringify({id:r.id,at:Date.now()}));cart=[];drawBar();drawList();watch(r.id)}
  catch(e){b.disabled=false;b.textContent='إرسال الطلب للكاشير';toast('تعذّر الإرسال، حاول مرة ثانية')}}
-function watch(id){db.collection('orders').doc(id).onSnapshot(d=>{const o=d.data();if(!o)return;
+let wT=null;function watch(id){clearTimeout(wT);const tick=async()=>{let o;try{o=await api('/api/orders/'+id)}catch(e){if(String(e.message)==='404'){localStorage.removeItem('qo_last');return}wT=setTimeout(tick,6000);return}
  const st={new:['⏳','تم إرسال طلبك','بانتظار تأكيد الكاشير…'],accepted:['✅','تم استلام طلبك','جاري التحضير، بيوصلك على الطاولة'],rejected:['❌','تعذّر قبول الطلب','تواصل مع الكاشير']}[o.status]||['⏳','',''];
- sheet(`<div class="msg" style="padding:24px 8px"><div class="st">${st[0]}</div><h3>${st[1]}</h3><p>${st[2]}</p><p style="font-size:13px">طاولة ${o.table} · ${(o.items||[]).reduce((a,x)=>a+x.qty,0)} صنف · ${f2(o.total||0)} ر.س</p></div>${$('#loy').style.display==='flex'?`<a href="${esc($('#loy').href)}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#C79A5A,#E2BF86);color:#3B1019;border-radius:16px;padding:12px 14px;text-decoration:none;font-weight:700"><span style="font-size:26px">🎁</span><span style="flex:1">${esc($('#loyT').textContent)}</span><span style="background:#5C1A28;color:#fff;border-radius:999px;padding:6px 12px;font-size:13px">انضم</span></a>`:''}<button class="btn o" onclick="localStorage.removeItem('qo_last');closeSheet()">طلب جديد</button>`)},()=>{})}
+ if(watch.s!==id+o.status){watch.s=id+o.status;sheet(`<div class="msg" style="padding:24px 8px"><div class="st">${st[0]}</div><h3>${st[1]}</h3><p>${st[2]}</p><p style="font-size:13px">طاولة ${o.table} · ${o.count} صنف · ${f2(o.total||0)} ر.س</p></div>${$('#loy').style.display==='flex'?`<a href="${esc($('#loy').href)}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:10px;background:linear-gradient(135deg,#C79A5A,#E2BF86);color:#3B1019;border-radius:16px;padding:12px 14px;text-decoration:none;font-weight:700"><span style="font-size:26px">🎁</span><span style="flex:1">${esc($('#loyT').textContent)}</span><span style="background:#5C1A28;color:#fff;border-radius:999px;padding:6px 12px;font-size:13px">انضم</span></a>`:''}<button class="btn o" onclick="clearTimeout(wT);localStorage.removeItem('qo_last');closeSheet()">طلب جديد</button>`)}
+ if(o.status==='new')wT=setTimeout(tick,5000)};tick()}
 let lastCall=+localStorage.getItem('qo_call')||0;
 function askCall(){sheet(`<div style="text-align:center"><div class="st">🔔</div><h3>نداء النادل</h3><p style="color:var(--m)">هل أنت متأكد إنك تحتاج النادل؟<br><small>منعاً للإحراج 🙂</small></p></div><div class="row2"><button class="btn o" onclick="closeSheet()">لا</button><button class="btn" id="cY" onclick="callWaiter()">نعم</button></div>`)}
 async function callWaiter(){if(Date.now()-lastCall<60000){closeSheet();toast('تم إرسال النداء، النادل في الطريق');return}const b=$('#cY');b.disabled=true;
- try{await db.collection('calls').add({table:T,status:'new',ts:Date.now()});lastCall=Date.now();localStorage.setItem('qo_call',lastCall);sheet(`<div class="msg" style="padding:24px 8px"><div class="st">✅</div><h3>تم إرسال النداء</h3><p>النادل جاي لطاولة ${T}</p></div><button class="btn o" onclick="closeSheet()">تم</button>`)}
+ try{await api('/api/calls',{table:T});lastCall=Date.now();localStorage.setItem('qo_call',lastCall);sheet(`<div class="msg" style="padding:24px 8px"><div class="st">✅</div><h3>تم إرسال النداء</h3><p>النادل جاي لطاولة ${T}</p></div><button class="btn o" onclick="closeSheet()">تم</button>`)}
  catch(e){b.disabled=false;toast('تعذّر الإرسال، حاول مرة ثانية')}}
 init();
 </script>
