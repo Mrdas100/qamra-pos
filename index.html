@@ -2498,6 +2498,7 @@ async function sha256b64(str){const b=await crypto.subtle.digest('SHA-256',new T
 
 // ---------- state ----------
 const S={user:null,settings:{},cats:[],products:[],shift:null,cart:[],cat:'all',q:'',orderType:'محلي',discount:{type:'amt',v:0},page:'pos'};
+try{const _t=new URLSearchParams(location.search).get('t');if(_t)localStorage.setItem('qp_deftype',_t==='out'?'سفري':'محلي');const _d=localStorage.getItem('qp_deftype');if(_d)S.orderType=_d}catch(e){}
 const DEF_SETTINGS={name:'شاهي قمرا',legal:'محل شاهي قمرا',vat:'314206199300003',cr:'7051544935',address:'الرياض، المملكة العربية السعودية',phone:'',footer:'شكراً لزيارتكم ☕',invSeq:0,icv:0,pih:'NWZlY2ViNjZmZmM4NmYzOGQ5NTI3ODZjNmQ2OTZjNzljMmRiYzIzOWRkNGU5MWI0NjcyOWQ3M2EyN2ZiNTdlOQ==',printAuto:true,drawerExpenses:true,target:30000};
 
 async function init(){
