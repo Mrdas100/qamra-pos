@@ -28,7 +28,22 @@ async function migrate() {
       seq bigint NOT NULL DEFAULT nextval('doc_seq'),
       PRIMARY KEY (coll, id));
     CREATE INDEX IF NOT EXISTS docs_seq ON docs(seq);
-    CREATE INDEX IF NOT EXISTS docs_live ON docs(coll) WHERE coll IN ('orders','calls');`);
+    CREATE INDEX IF NOT EXISTS docs_live ON docs(coll) WHERE coll IN ('orders','calls');
+    CREATE TABLE IF NOT EXISTS backups(day date PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), n int NOT NULL, data jsonb NOT NULL);`);
+}
+
+// ---------- daily snapshots (kept 30 days) ----------
+async function snapshot() {
+  const day = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10); // Riyadh date
+  const r = await pool.query(`SELECT coll,id,data FROM docs WHERE coll NOT IN ('orders','calls') AND NOT del`);
+  const data = {}; for (const x of r.rows) (data[x.coll] = data[x.coll] || []).push(x.data);
+  await pool.query(`INSERT INTO backups(day,n,data) VALUES($1,$2,$3) ON CONFLICT(day) DO UPDATE SET at=now(),n=EXCLUDED.n,data=EXCLUDED.data`, [day, r.rows.length, data]);
+  await pool.query(`DELETE FROM backups WHERE day < (now() AT TIME ZONE 'Asia/Riyadh')::date - 30`);
+  console.log('snapshot', day, r.rows.length);
+}
+function scheduleSnapshots() {
+  snapshot().catch(e => console.error('snapshot', e));
+  setInterval(() => snapshot().catch(e => console.error('snapshot', e)), 6 * 3600e3).unref();
 }
 
 // ---------- helpers ----------
@@ -176,6 +191,19 @@ async function api(req, res, url) {
     const r = await pool.query(`SELECT coll,data FROM docs WHERE coll IN ('orders','calls') AND data->>'status'='new' ORDER BY u`);
     return send(res, 200, { orders: r.rows.filter(x => x.coll === 'orders').map(x => x.data), calls: r.rows.filter(x => x.coll === 'calls').map(x => x.data) });
   }
+  if (p === '/api/backups' && req.method === 'GET') {
+    const r = await pool.query(`SELECT day::text AS day,at,n FROM backups ORDER BY day DESC`);
+    return send(res, 200, { backups: r.rows });
+  }
+  if ((m = p.match(/^\/api\/backups\/(\d{4}-\d{2}-\d{2}|now)$/)) && req.method === 'GET') {
+    if (m[1] === 'now') await snapshot();
+    const day = m[1] === 'now' ? new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10) : m[1];
+    const r = await pool.query(`SELECT data FROM backups WHERE day=$1`, [day]);
+    if (!r.rows.length) return send(res, 404, { error: 'not found' });
+    res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store',
+      'content-disposition': `attachment; filename="qamra-backup-${day}.json"` });
+    return res.end(JSON.stringify({ app: 'qamra-pos', day, data: r.rows[0].data }));
+  }
   if (p === '/api/push' && req.method === 'POST') {
     const b = await body(req);
     if (!Array.isArray(b.docs)) return send(res, 400, { error: 'docs required' });
@@ -223,5 +251,5 @@ const server = http.createServer(async (req, res) => {
 });
 server.keepAliveTimeout = 65e3;
 
-migrate().then(() => server.listen(PORT, () => console.log('qamra-pos on ' + PORT)))
+migrate().then(() => { server.listen(PORT, () => console.log('qamra-pos on ' + PORT)); scheduleSnapshots(); })
   .catch(e => { console.error('DB init failed', e); process.exit(1); });
