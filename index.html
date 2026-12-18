@@ -2704,8 +2704,12 @@ let USBDEV=null;
 async function usbDevice(){if(!navigator.usb)throw new Error('المتصفح لا يدعم USB — استخدم Chrome');if(USBDEV&&USBDEV.opened)return USBDEV;
  const ds=await navigator.usb.getDevices();USBDEV=ds[0]||null;if(!USBDEV)throw new Error('اربط الطابعة أولاً من الإعدادات');await usbOpen(USBDEV);return USBDEV}
 async function usbOpen(d){if(!d.opened)await d.open();if(d.configuration===null)await d.selectConfiguration(1);
- for(const it of d.configuration.interfaces){for(const alt of it.alternates){const ep=alt.endpoints.find(e=>e.direction==='out'&&e.type==='bulk');if(ep){if(!it.claimed){try{await d.claimInterface(it.interfaceNumber)}catch(e){continue}}d._ep=ep.endpointNumber;return}}}
- throw new Error('لم أجد منفذ الطباعة في الجهاز')}
+ const find=()=>{for(const it of d.configuration.interfaces)for(const alt of it.alternates){const ep=alt.endpoints.find(e=>e.direction==='out'&&e.type==='bulk');if(ep)return{it,ep}}return null};
+ const f=find();if(!f)throw new Error('الجهاز المختار ليس طابعة — اختر الطابعة من القائمة');
+ if(!f.it.claimed){try{await d.claimInterface(f.it.interfaceNumber)}catch(e){
+   try{await d.reset()}catch(_){}try{if(!d.opened)await d.open();if(d.configuration===null)await d.selectConfiguration(1);await d.claimInterface(f.it.interfaceNumber)}
+   catch(e2){throw new Error('الطابعة مشغولة ببرنامج ثاني (مثل RawBT أو تبويب كاشير ثاني) — سكّره وافصل كيبل USB ورجّعه ثم اربط من جديد')}}}
+ d._ep=f.ep.endpointNumber}
 async function usbPair(){try{if(!navigator.usb)throw new Error('المتصفح لا يدعم USB — افتح الكاشير من Chrome');const d=await navigator.usb.requestDevice({filters:[]});USBDEV=d;await usbOpen(d);toast('تم ربط الطابعة: '+(d.productName||'USB'));const c=prCfg();c.mode='usb';setPrCfg(c);render()}catch(e){if(e.name!=='NotFoundError')toast('تعذّر الربط: '+e.message)}}
 async function sendUSB(bytes){const d=await usbDevice();for(let i=0;i<bytes.length;i+=16384){const r=await d.transferOut(d._ep,bytes.subarray(i,i+16384));if(r.status!=='ok')throw new Error('USB '+r.status)}}
 if(navigator.usb)navigator.usb.addEventListener('disconnect',e=>{if(USBDEV&&e.device===USBDEV)USBDEV=null});
