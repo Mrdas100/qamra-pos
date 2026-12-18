@@ -2479,14 +2479,15 @@ async function init(){
  try{if(!(await kv('clean1'))){const CUT='2026-12-16T01:20:00.000Z';let n=0;for(const x of await all('sales'))if(x.at<CUT){await del('sales',x.id);n++}for(const x of await all('shifts'))if(x.openedAt<CUT){await del('shifts',x.id);n++}for(const x of await all('cashmv'))if(x.at<CUT){await del('cashmv',x.id);n++}for(const x of await all('expenses'))if(x.src!=='rewaa'&&(x.at||x.date)<CUT){await del('expenses',x.id);n++}if(n){const ch=await chain();await kv('chain',{seq:0,icv:0,pih:DEF_SETTINGS.pih,prefix:ch.prefix||'A'})}await kv('clean1',1)}}catch(e){console.warn(e)}
  try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
  if(!(await kv('seeded'))){
-  for(const c of SEED.cats)await put('cats',{...c,order:SEED.cats.indexOf(c)});
-  for(const p of SEED.products)await put('products',p);
-  await put('users',{id:'u1',name:'المدير',pin:'1234',role:'admin'});
-  await put('users',{id:'u2',name:'كاشير',pin:'0000',role:'cashier'});
+  const sp=(st,v)=>putL(st,{...v,_u:1,_d:'seed'}); // local defaults only: any synced copy (newer _u) wins
+  for(const c of SEED.cats)await sp('cats',{...c,order:SEED.cats.indexOf(c)});
+  for(const p of SEED.products)await sp('products',p);
+  await sp('users',{id:'u1',name:'المدير',pin:'1234',role:'admin'});
+  await sp('users',{id:'u2',name:'كاشير',pin:'0000',role:'cashier'});
   await kv('settings',DEF_SETTINGS);await kv('seeded',1);
  }
  S.settings={...DEF_SETTINGS,...(await kv('settings'))};
- if(!(await kv('imgMig1'))){for(const p of await all('products')){if(IMGMAP[p.id]&&!p.img){p.img=IMGBASE+IMGMAP[p.id];await put('products',p)}}await kv('imgMig1',1)}
+ if(!(await kv('imgMig1'))){for(const p of await all('products')){if(IMGMAP[p.id]&&!p.img&&(p._u||0)<=1){p.img=IMGBASE+IMGMAP[p.id];await putL('products',p)}}await kv('imgMig1',1)}
  await reloadCatalog();
  await refreshShift();
  buildPin();Sync.start();
