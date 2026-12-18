@@ -2464,11 +2464,13 @@ let LANG=(()=>{try{return localStorage.getItem('qp_lang')||'ar'}catch(e){return'
 function tr(t){if(LANG==='ar'||!t)return t;const k=String(t).trim();if(!k||!/[\u0600-\u06FF]/.test(k))return t;const i=LANG==='en'?0:1;
  if(I18N[k])return String(t).replace(k,I18N[k][i]);for(const p of I18P){if(p[0].test(k))return String(t).replace(k,k.replace(p[0],p[i+1])).replace(/ر\.س/g,'SAR')}return t}
 const SKIP_SEL='.rc,#printArea,.item,#lines .nm,#lines b';
-function trNode(root){if(LANG==='ar'||!root)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;const list=[];while(n=w.nextNode())list.push(n);
- for(const t of list){const el=t.parentElement;if(!el||el.closest(SKIP_SEL)||el.closest('script,style'))continue;const v=tr(t.nodeValue);if(v!==t.nodeValue)t.nodeValue=v}
- (root.querySelectorAll?root.querySelectorAll('[placeholder],[title]'):[]).forEach(e=>{if(e.closest(SKIP_SEL))return;for(const a of['placeholder','title']){const v=e.getAttribute(a);if(v){const x=tr(v);if(x!==v)e.setAttribute(a,x)}}})}
+const _ON=new WeakMap();
+function trNode(root){if(!root)return;const w=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);let n;const list=[];while(n=w.nextNode())list.push(n);
+ for(const t of list){const el=t.parentElement;if(!el||el.closest(SKIP_SEL)||el.closest('script,style'))continue;
+  let o=_ON.get(t);const cur=t.nodeValue;if(!o||cur!==o.out)o={src:cur};const v=LANG==='ar'?o.src:tr(o.src);o.out=v;_ON.set(t,o);if(v!==cur)t.nodeValue=v}
+ (root.querySelectorAll?root.querySelectorAll('[placeholder],[title]'):[]).forEach(e=>{if(e.closest(SKIP_SEL))return;const m=e._i18||(e._i18={});for(const a of['placeholder','title']){const cur=e.getAttribute(a);if(cur==null)continue;let o=m[a];if(!o||cur!==o.out)o=m[a]={src:cur};const v=LANG==='ar'?o.src:tr(o.src);o.out=v;if(v!==cur)e.setAttribute(a,v)}})}
 let _trQ=false;const _trObs=new MutationObserver(()=>{if(_trQ||LANG==='ar')return;_trQ=true;requestAnimationFrame(()=>{_trQ=false;_trObs.disconnect();trNode(document.body);_trObs.observe(document.body,{childList:true,subtree:true,characterData:true})})});
-function setLang(l){LANG=l;try{localStorage.setItem('qp_lang',l)}catch(e){}if(l==='ar'){location.reload();return}document.querySelectorAll('#langs button').forEach(b=>b.classList.toggle('on',b.dataset.l===l));trNode(document.body)}
+function setLang(l){LANG=l;try{localStorage.setItem('qp_lang',l)}catch(e){}document.querySelectorAll('#langs button').forEach(b=>b.classList.toggle('on',b.dataset.l===l));_trObs.disconnect();trNode(document.body);_trObs.observe(document.body,{childList:true,subtree:true,characterData:true})}
 function cycleLang(){const o=['ar','en','bn'];setLang(o[(o.indexOf(LANG)+1)%3])}
 function initLang(){document.querySelectorAll('#langs button').forEach(b=>{b.classList.toggle('on',b.dataset.l===LANG);b.onclick=()=>setLang(b.dataset.l)});trNode(document.body);_trObs.observe(document.body,{childList:true,subtree:true,characterData:true})}
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',initLang);else initLang();
