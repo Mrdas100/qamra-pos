@@ -62,59 +62,68 @@ async function tg(cfg, method, payload) {
   const r = await fetch(`https://api.telegram.org/bot${cfg.token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
   const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error(j.description || ('Telegram HTTP ' + r.status)); return j.result;
 }
+const DAYS = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const dLabel = (t) => { const d = riyadh(t); return `${DAYS[d.getUTCDay()]} ${String(d.getUTCDate()).padStart(2, '0')}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${d.getUTCFullYear()}`; };
+const num = (n) => (+n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const ago = (t) => { const m = Math.round((Date.now() - t) / 60e3); if (m < 2) return 'الآن'; if (m < 60) return `قبل ${m} د`; const h = Math.round(m / 60); if (h < 24) return `قبل ${h} س`; return `قبل ${Math.round(h / 24)} يوم`; };
+const PRN = { usb: 'USB', browser: 'المتصفح', rawbt: 'RawBT', net: 'شبكة' };
 async function buildReport() {
-  const now = Date.now(), warn = [], lines = [];
-  // database
-  let dbOk = true, nDocs = 0;
+  const now = Date.now(), warn = [], L = [];
+  const SEP = '━━━━━━━━━━━━━━';
+  // ---- system
+  let dbOk = true, nDocs = 0, nB = 0, lastB = health.lastBackup;
   try { nDocs = Number((await pool.query(`SELECT count(*) FROM docs WHERE NOT del`)).rows[0].count); } catch (e) { dbOk = false; warn.push('قاعدة البيانات لا تستجيب'); }
-  lines.push(`${dbOk ? '✅' : '❌'} الخادم وقاعدة البيانات${dbOk ? ` — تعمل (${nDocs} سجل)` : ''}`);
-  // backup
-  let lastB = health.lastBackup;
-  try { const r = await pool.query(`SELECT extract(epoch from max(at))*1000 AS t, count(*) AS n FROM backups`); lastB = Math.max(lastB, Number(r.rows[0].t) || 0); var nB = Number(r.rows[0].n); } catch (e) {}
-  const bAge = lastB ? (now - lastB) / 3600e3 : 999;
-  if (bAge > 7) warn.push('آخر نسخة احتياطية قديمة');
-  lines.push(`${bAge <= 7 ? '✅' : '⚠️'} النسخ الاحتياطي — آخر نسخة ${lastB ? rDay(lastB) + ' ' + hhmm(lastB) : 'لا يوجد'}${nB ? ` (${nB} نسخة محفوظة)` : ''}`);
-  // devices
+  try { const r = await pool.query(`SELECT extract(epoch from max(at))*1000 AS t, count(*) AS n FROM backups`); lastB = Math.max(lastB, Number(r.rows[0].t) || 0); nB = Number(r.rows[0].n); } catch (e) {}
+  const bOk = lastB && (now - lastB) < 7 * 3600e3; if (!bOk) warn.push('النسخة الاحتياطية متأخرة');
+  const upH = Math.round((now - STARTED) / 3600e3);
+  L.push('🖥 <b>النظام</b>');
+  L.push(`• الخادم: يعمل ✅ ${upH ? `(منذ ${upH} ساعة)` : '(أُعيد تشغيله مؤخراً)'}`);
+  L.push(`• قاعدة البيانات: ${dbOk ? `سليمة ✅ (${nDocs.toLocaleString('en-US')} سجل)` : 'لا تستجيب ❌'}`);
+  L.push(`• النسخ الاحتياطي: ${bOk ? '✅' : '⚠️'} آخر نسخة ${lastB ? hhmm(lastB) + ' (' + ago(lastB) + ')' : '—'} · محفوظ ${nB} نسخة`);
+  // ---- devices
   const devs = await kvGet('devices', {});
-  const dl = Object.entries(devs).filter(([, d]) => now - d.seen < 7 * 864e5).sort((a, b) => b[1].seen - a[1].seen);
-  if (!dl.length) lines.push('ℹ️ الأجهزة — لم يتصل أي جهاز خلال الأسبوع');
-  else {
-    lines.push('📱 الأجهزة:');
-    for (const [id, d] of dl) {
-      const off = (now - d.seen) / 3600e3, ob = d.outbox || 0; let st = '✅';
-      if (ob > 0 && off > 1) { st = '⚠️'; warn.push(`جهاز ${d.prefix || id} فيه ${ob} عملية لم ترفع`); }
-      lines.push(`   ${st} ${esc(d.prefix || id)}${d.name ? ' · ' + esc(d.name) : ''} — آخر اتصال ${off < 1 ? 'قبل دقائق' : rDay(d.seen) + ' ' + hhmm(d.seen)}${ob ? ` · بانتظار الرفع: ${ob}` : ''}${d.printer ? ' · طابعة: ' + esc(d.printer) : ''}`);
-    }
+  const dl = Object.entries(devs).filter(([, d]) => now - d.seen < 7 * 864e5).sort((a, b) => (a[1].prefix || '').localeCompare(b[1].prefix || ''));
+  L.push('', `📱 <b>الأجهزة</b> (${dl.length})`);
+  if (!dl.length) L.push('• لم يتصل أي جهاز خلال الأسبوع');
+  for (const [id, d] of dl) {
+    const off = now - d.seen > 3600e3, ob = d.outbox || 0; let st = '✅';
+    if (ob && off) { st = '⚠️'; warn.push(`جهاز ${d.prefix || id}: ${ob} عملية لم ترتفع للسحابة`); }
+    L.push(`• ${st} جهاز <b>${esc(d.prefix || id)}</b>${d.name ? ' · ' + esc(d.name) : ''}\n   آخر اتصال ${ago(d.seen)}${d.printer ? ' · طابعة ' + esc(PRN[d.printer] || d.printer) : ''}${ob ? ` · ⏳ ${ob} بانتظار الرفع` : ''}`);
   }
-  // errors last 24h
-  const errs = health.errors.filter(e => now - e.at < 864e5);
-  const devErr = await kvGet('deverrors', []); const derr = devErr.filter(e => now - e.at < 864e5);
-  const all = errs.concat(derr);
-  if (all.length) warn.push(`${all.length} خطأ خلال 24 ساعة`);
-  lines.push(`${all.length ? '⚠️' : '✅'} الأخطاء خلال 24 ساعة — ${all.length ? all.length : 'لا يوجد'}`);
-  const uniq = {}; for (const e of all) { const k = e.src + ': ' + e.msg; uniq[k] = (uniq[k] || 0) + 1; }
-  Object.entries(uniq).sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([k, n]) => lines.push(`   • ${esc(k)}${n > 1 ? ' ×' + n : ''}`));
-  // sales yesterday
-  const y = rDay(now - 864e5);
+  // ---- errors
+  const devErr = (await kvGet('deverrors', [])).filter(e => now - e.at < 864e5);
+  const all = health.errors.filter(e => now - e.at < 864e5).concat(devErr);
+  L.push('', `🧯 <b>الأخطاء</b> (آخر 24 ساعة)`);
+  if (!all.length) L.push('• لا يوجد أخطاء ✅');
+  else {
+    warn.push(`${all.length} خطأ خلال 24 ساعة`);
+    const u = {}; for (const e of all) { const k = e.src + ' — ' + e.msg; u[k] = (u[k] || 0) + 1; }
+    Object.entries(u).sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([k, n]) => L.push(`• ${esc(k)}${n > 1 ? ` (×${n})` : ''}`));
+  }
+  // ---- sales yesterday
+  const yT = now - 864e5, y = rDay(yT);
   try {
     const r = await pool.query(`SELECT data FROM docs WHERE coll='sales' AND NOT del AND data->>'date'=$1`, [y]);
-    let n = 0, tot = 0, cash = 0, card = 0, ret = 0;
-    for (const { data: s } of r.rows) { if (s.type === 'return') ret++; else n++; tot += +s.total || 0; cash += +(s.pay && s.pay.cash) || 0; card += +(s.pay && s.pay.card) || 0; }
-    lines.push(`💰 مبيعات أمس (${y}): ${n} فاتورة — ${money(tot)} ر.س (نقدي ${money(cash)} · شبكة ${money(card)})${ret ? ` · مرتجعات ${ret}` : ''}`);
+    let n = 0, tot = 0, cash = 0, card = 0, ret = 0, retAmt = 0;
+    for (const { data: s } of r.rows) { if (s.type === 'return') { ret++; retAmt += Math.abs(+s.total || 0); } else n++; tot += +s.total || 0; cash += +(s.pay && s.pay.cash) || 0; card += +(s.pay && s.pay.card) || 0; }
+    L.push('', `💰 <b>مبيعات أمس</b> — ${dLabel(yT)}`);
+    L.push(`• عدد الفواتير: <b>${n}</b>`, `• الإجمالي: <b>${num(tot)} ر.س</b>`, `• نقدي: ${num(cash)}  |  شبكة: ${num(card)}`);
+    if (ret) L.push(`• المرتجعات: ${ret} (${num(retAmt)} ر.س)`);
+    if (n) L.push(`• متوسط الفاتورة: ${num(tot / n)} ر.س`);
   } catch (e) {}
-  // shifts
+  // ---- shifts & orders
   try {
     const r = await pool.query(`SELECT data FROM docs WHERE coll='shifts' AND NOT del AND (data->>'closedAt') IS NULL`);
-    for (const { data: sh } of r.rows) { const h = (now - Date.parse(sh.openedAt)) / 3600e3; if (h > 20) warn.push(`وردية مفتوحة منذ ${Math.round(h)} ساعة`); }
-    lines.push(`🕒 الورديات المفتوحة: ${r.rows.length}`);
+    L.push('', '🕒 <b>الورديات</b>');
+    if (!r.rows.length) L.push('• لا توجد وردية مفتوحة');
+    for (const { data: sh } of r.rows) { const h = Math.round((now - Date.parse(sh.openedAt)) / 3600e3); if (h > 20) warn.push(`وردية مفتوحة منذ ${h} ساعة`); L.push(`• مفتوحة منذ ${h} ساعة${sh.openedBy ? ' · ' + esc(sh.openedBy) : ''}${h > 20 ? ' ⚠️' : ''}`); }
+    const o = Number((await pool.query(`SELECT count(*) FROM docs WHERE coll='orders' AND data->>'status'='new' AND u < $1`, [now - 3600e3])).rows[0].count);
+    if (o) { warn.push(`${o} طلب طاولة معلّق أكثر من ساعة`); L.push(`• ⚠️ طلبات طاولات معلّقة: ${o}`); }
   } catch (e) {}
-  // stuck table orders
-  try {
-    const r = await pool.query(`SELECT count(*) FROM docs WHERE coll='orders' AND data->>'status'='new' AND u < $1`, [now - 3600e3]);
-    const k = Number(r.rows[0].count); if (k) { warn.push(`${k} طلب طاولة معلّق أكثر من ساعة`); lines.push(`⚠️ طلبات طاولات معلّقة: ${k}`); }
-  } catch (e) {}
-  const head = warn.length ? `⚠️ <b>كاشير شاهي قمرا — يوجد ${warn.length} تنبيه</b>` : '✅ <b>كاشير شاهي قمرا — كل شيء تمام</b>';
-  return `${head}\n${rDay(now)} · ${hhmm(now)}\n\n${lines.join('\n')}${warn.length ? '\n\n<b>التنبيهات:</b>\n' + warn.map(w => '• ' + esc(w)).join('\n') : ''}\n\nيعمل الخادم منذ ${Math.round((now - STARTED) / 3600e3)} ساعة`;
+  const head = [`${warn.length ? '⚠️' : '✅'} <b>تقرير كاشير شاهي قمرا</b>`, `📅 ${dLabel(now)} · ${hhmm(now)}`, '',
+    warn.length ? `<b>الحالة:</b> يوجد ${warn.length} ${warn.length === 1 ? 'تنبيه' : 'تنبيهات'} ⚠️` : '<b>الحالة:</b> كل شيء تمام، لا توجد مشاكل ✅', SEP];
+  const tail = warn.length ? ['', SEP, '🔔 <b>يحتاج انتباه:</b>', ...warn.map(w => '• ' + esc(w))] : [];
+  return head.concat(L, tail).join('\n');
 }
 async function sendReport(force) {
   const cfg = await kvGet('notify', {});
