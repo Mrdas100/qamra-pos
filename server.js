@@ -6,6 +6,7 @@ const path = require('path');
 const crypto = require('crypto');
 const { Pool } = require('pg');
 const zlib = require('zlib');
+const DLV = require('./delivery');
 
 const PORT = process.env.PORT || 8080;
 const ROOT = __dirname;
@@ -278,6 +279,25 @@ async function api(req, res, url) {
     const o = r.rows[0].data;
     return send(res, 200, { status: o.status, table: o.table, count: (o.items || []).reduce((a, x) => a + x.qty, 0), total: o.total });
   }
+  if ((m = p.match(/^\/api\/dlv\/hook\/([a-z]{2,8})\/([A-Za-z0-9_-]{16,64})$/)) && req.method === 'POST') {
+    const src = m[1]; const P = DLV.PLATFORMS[src];
+    if (!P) return send(res, 404, { error: 'unknown platform' });
+    if (limited('dlv:' + src, 120, 60e3)) return send(res, 429, { error: 'rate' });
+    const cfg = await kvGet('dlv', {}); const c = (cfg.platforms || {})[src] || {};
+    const okS = c.secret && c.secret.length === m[2].length && crypto.timingSafeEqual(Buffer.from(c.secret), Buffer.from(m[2]));
+    if (!okS) return send(res, 401, { error: 'bad secret' });
+    let b; try { b = await body(req); } catch (e) { return send(res, 400, { error: 'bad json' }); }
+    const n = DLV.normalize(src, b);
+    if (!n.items.length) { console.log('DLV ping', src, JSON.stringify(b).slice(0, 300)); return send(res, 200, { ok: true }); }
+    if (c.on === false) { logErr('delivery', P.name + ': طلب وصل والمنصة موقوفة'); return send(res, 200, { ok: true, ignored: true }); }
+    const id = 'd' + crypto.createHash('sha1').update(src + '|' + (n.extId || n.ext || JSON.stringify(n.items))).digest('hex').slice(0, 19);
+    const ex = await pool.query(`SELECT 1 FROM docs WHERE coll='orders' AND id=$1`, [id]);
+    if (ex.rows.length) return send(res, 200, { ok: true, dup: true });
+    const now = Date.now();
+    await upsert(pool, 'orders', { id, src, srcName: P.name, ...n, status: 'new', ts: now, _u: now, raw: JSON.stringify(b).slice(0, 20000) });
+    notify();
+    return send(res, 200, { ok: true, id });
+  }
   if (p === '/api/calls' && req.method === 'POST') {
     const b = await body(req); const table = Number(b.table);
     if (!isInt(table, 1, 200)) return send(res, 400, { error: 'bad table' });
@@ -305,7 +325,32 @@ async function api(req, res, url) {
   }
   if (p === '/api/live' && req.method === 'GET') {
     const r = await pool.query(`SELECT coll,data FROM docs WHERE coll IN ('orders','calls') AND data->>'status'='new' ORDER BY u`);
-    return send(res, 200, { orders: r.rows.filter(x => x.coll === 'orders').map(x => x.data), calls: r.rows.filter(x => x.coll === 'calls').map(x => x.data) });
+    return send(res, 200, { orders: r.rows.filter(x => x.coll === 'orders').map(x => { const { raw, ...d } = x.data; return d; }), calls: r.rows.filter(x => x.coll === 'calls').map(x => x.data) });
+  }
+  if (p === '/api/dlv/config' && req.method === 'GET') {
+    const cfg = await kvGet('dlv', {}); const base = 'https://' + (req.headers['x-forwarded-host'] || req.headers.host);
+    return send(res, 200, { platforms: Object.entries(DLV.PLATFORMS).map(([k, P]) => { const c = (cfg.platforms || {})[k] || {}; return { k, name: P.name, color: P.color, on: c.on !== false && !!c.secret, hook: c.secret ? `${base}/api/dlv/hook/${k}/${c.secret}` : '', apiBase: c.apiBase || '', hasKey: !!c.apiKey }; }) });
+  }
+  if (p === '/api/dlv/config' && req.method === 'POST') {
+    const b = await body(req); if (!DLV.PLATFORMS[b.src]) return send(res, 400, { error: 'unknown platform' });
+    const cfg = await kvGet('dlv', {}); cfg.platforms = cfg.platforms || {}; const c = cfg.platforms[b.src] = cfg.platforms[b.src] || {};
+    if (b.regen || !c.secret) c.secret = DLV.newSecret();
+    if (typeof b.on === 'boolean') c.on = b.on;
+    if (typeof b.apiBase === 'string') c.apiBase = str(b.apiBase, 300).trim();
+    if (typeof b.apiKey === 'string' && b.apiKey.trim()) c.apiKey = str(b.apiKey, 500).trim();
+    await kvSet('dlv', cfg); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/dlv/test' && req.method === 'POST') {
+    const b = await body(req); const P = DLV.PLATFORMS[b.src]; if (!P) return send(res, 400, { error: 'unknown platform' });
+    const now = Date.now(); const n = DLV.normalize(b.src, { displayId: 'TEST-' + String(now).slice(-4), customer: { name: 'طلب تجربة' }, note: 'هذا طلب تجريبي', total: 27, items: [{ name: 'كوب شاهي قمرا Qamra Tea Cup', quantity: 2, price: 6 }, { name: 'ابريق شاهي احمر  Red Tea Pot', quantity: 1, price: 15, comment: 'سكر خفيف' }] });
+    await upsert(pool, 'orders', { id: 'd' + crypto.randomBytes(9).toString('hex'), src: b.src, srcName: P.name, ...n, test: true, status: 'new', ts: now, _u: now }); notify();
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/dlv/action' && req.method === 'POST') {
+    const b = await body(req); const r = await pool.query(`SELECT data FROM docs WHERE coll='orders' AND id=$1`, [str(b.id, 40)]);
+    if (!r.rows.length || !r.rows[0].data.src) return send(res, 404, { error: 'not found' });
+    const o = r.rows[0].data; if (o.test) return send(res, 200, { sent: false, reason: 'طلب تجربة' });
+    try { return send(res, 200, await DLV.outbound(await kvGet('dlv', {}), o.src, o, str(b.action, 20))); } catch (e) { logErr('delivery', e.message); return send(res, 200, { sent: false, reason: e.message }); }
   }
   if (p === '/api/backups' && req.method === 'GET') {
     const r = await pool.query(`SELECT day::text AS day,at,n FROM backups ORDER BY day DESC`);
