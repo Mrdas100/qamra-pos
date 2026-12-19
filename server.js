@@ -371,7 +371,7 @@ async function api(req, res, url) {
     try {
       const r = await fetch(`${base}/api/cashier/${m[1]}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-pos-key': key, 'x-real-ip': ip(req) }, body: JSON.stringify(b), signal: AbortSignal.timeout(12000) });
       const j = await r.json().catch(() => ({}));
-      if (!r.ok || j.ok === false) return send(res, r.status >= 400 ? r.status : 400, { error: (j.error && j.error.message) || ('الولاء: HTTP ' + r.status), code: j.error && j.error.code });
+      if (!r.ok || j.ok === false) { const st = r.status === 401 || r.status === 403 ? 424 : (r.status >= 400 ? r.status : 400); if (st === 424) logErr('server', 'الولاء رفض الربط: ' + ((j.error && j.error.message) || r.status)); return send(res, st, { error: (j.error && j.error.message) || ('الولاء: HTTP ' + r.status), code: j.error && j.error.code }); }
       return send(res, 200, j.data || {});
     } catch (e) { logErr('server', 'الولاء: ' + e.message); return send(res, 502, { error: 'تعذّر الاتصال بنظام الولاء', code: 'NETWORK' }); }
   }
