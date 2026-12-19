@@ -176,6 +176,8 @@ th{background:transparent;color:var(--m);font-size:12px;font-weight:600}
 @media(max-width:760px),(orientation:portrait) and (max-width:1100px){#pos.rw{flex-direction:column}#pos.rw #cart{width:100%;max-width:none;border-inline-start:0;border-top:1px solid var(--line)}#pos.rw .item{aspect-ratio:auto;min-height:96px;padding:28px 6px 8px}#pos.rw .item b{font-size:13px;line-height:1.4}#pos.rw .item .pr{top:5px;font-size:12px}}
 @media(orientation:portrait) and (min-width:601px) and (max-width:1100px){#cartHead .seg{max-width:340px}#grid,#pos.rw #grid{grid-template-columns:repeat(4,minmax(0,1fr))!important;gap:10px!important}#pos.rw .item{min-height:120px}#pos.rw .item b{font-size:15px}#cart{max-height:46%}#lines{max-height:24vh}#cartHead>button,#cartHead .seg button{min-height:46px}}
 @media(max-width:600px){#pos.rw #grid{grid-template-columns:repeat(3,minmax(0,1fr))!important}#cartHead{gap:6px}#cartHead>button{padding:6px 8px;font-size:13px}#loyBtn{max-width:44px}}
+
+html,body{overflow-x:hidden;max-width:100%;touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}*{touch-action:manipulation}
 </style>
 </head>
 <body>
@@ -2661,6 +2663,7 @@ function drawNav(){const n=(S.orders||[]).filter(o=>!o.src).length;$('#nav').inn
 S.orders=[];
 let AC=null;function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}if(AC&&AC.state==='suspended')AC.resume();return AC}
 document.addEventListener('pointerdown',()=>ac(),{passive:true});
+['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));document.addEventListener('touchmove',e=>{if(e.touches&&e.touches.length>1)e.preventDefault()},{passive:false});
 document.addEventListener('focusin',e=>{const t=e.target;if(t&&t.tagName==='INPUT'&&t.type==='number')setTimeout(()=>{try{t.select()}catch(x){}},0)});
 function chime(){const a=ac();if(!a)return;const notes=[659,784,988,784,659,784,988,1175];notes.forEach((f,i)=>{const t=a.currentTime+i*0.4;const o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=f;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(0.35,t+0.03);g.gain.exponentialRampToValueAtTime(0.0001,t+0.55);o.start(t);o.stop(t+0.6)})}
 function beep(){try{const a=ac();if(!a)return;[0,0.25].forEach(t=>{const o=a.createOscillator(),g=a.createGain();o.frequency.value=880;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(0.25,a.currentTime+t);g.gain.exponentialRampToValueAtTime(0.001,a.currentTime+t+0.2);o.start(a.currentTime+t);o.stop(a.currentTime+t+0.22)})}catch(e){}}
