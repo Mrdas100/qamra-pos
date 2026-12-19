@@ -2692,14 +2692,14 @@ function renderPOS(m){
  <div class="rwtabs"><button class="rwgrid" onclick="catPicker()" title="الفئات"><svg width="22" height="22" viewBox="0 0 24 24" fill="currentColor"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="9.5" y="3" width="5" height="5" rx="1"/><rect x="16" y="3" width="5" height="5" rx="1"/><rect x="3" y="9.5" width="5" height="5" rx="1"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><rect x="16" y="9.5" width="5" height="5" rx="1"/><rect x="3" y="16" width="5" height="5" rx="1"/><rect x="9.5" y="16" width="5" height="5" rx="1"/><rect x="16" y="16" width="5" height="5" rx="1"/></svg></button><div id="cats"></div></div>
  <div class="rwsearch"><span>🔍</span><input id="q" placeholder="ابحث باسم المنتج" value="${esc(S.q)}"></div>
  <div id="grid"></div></div>
- <div id="cart"><div id="cartHead"><div class="seg"><button data-t="محلي">محلي</button><button data-t="سفري">سفري</button></div><button class="o" onclick="cashMvDlg()">إضافة / سحب</button><button class="o hide" id="loyBtn" onclick="loyDlg()">👤 العميل</button><button class="o rwtrash" onclick="if(S.cart.length)confirmBox('هل ترغب بإزالة جميع المنتجات؟',()=>{clearCart();drawGrid()})" title="مسح">🗑</button></div>
+ <div id="cart"><div id="cartHead"><div class="seg"><button data-t="محلي">محلي</button><button data-t="سفري">سفري</button></div><button class="o" onclick="cashMvDlg()">إضافة / سحب</button><button class="o" id="loyBtn" onclick="loyDlg()">👤 العميل</button><button class="o rwtrash" onclick="if(S.cart.length)confirmBox('هل ترغب بإزالة جميع المنتجات؟',()=>{clearCart();drawGrid()})" title="مسح">🗑</button></div>
  <div id="lines"></div>
  <div class="rwadd"><b>إضافة</b><span><a onclick="noteDlg()">ملاحظات</a><a onclick="discountDlg()">مبلغ الخصم</a></span></div>
  <div class="tot" id="tot"></div>
  <div class="act"><button class="p pay" id="payBtn" onclick="payDlg()">دفع</button></div></div></div>`;
  $('#q').oninput=e=>{S.q=e.target.value;drawGrid()};
  m.querySelectorAll('.seg button').forEach(b=>{b.classList.toggle('on',b.dataset.t===S.orderType);b.onclick=()=>{S.orderType=b.dataset.t;m.querySelectorAll('.seg button').forEach(x=>x.classList.toggle('on',x.dataset.t===S.orderType))}});
- drawCats();drawGrid();drawCart();loyChip();if(!LOY._i){LOY._i=1;loyInit()}
+ drawCats();drawGrid();drawCart();loyChip();if(!LOY.on)loyInit()
  if(!S.shift)setTimeout(()=>openShiftDlg(),100);
 }
 function posTabs(){const L=S.settings.posLayout;if(Array.isArray(L)&&L.length)return L.map((t,i)=>({id:'L'+i,name:t.name,items:t.items}));return S.cats.map(c=>({id:c.id,name:c.name,items:S.products.filter(p=>p.cat===c.id).map(p=>p.id)}))}
@@ -2738,8 +2738,9 @@ function payDlg(){if(!S.shift){openShiftDlg();return}const t=totals();
 
 // ---------- loyalty (WallaQamra) ----------
 const LOY={on:false,cust:null,presence:null,rules:null};
-async function loyInit(){try{const r=await Sync.api('/api/loyalty/status');LOY.on=!!r.on}catch(e){LOY.on=false}if($('#loyBtn'))loyChip()}
-function loyChip(){const b=$('#loyBtn');if(!b)return;b.classList.toggle('hide',!LOY.on);if(!LOY.cust){b.innerHTML='👤 العميل';b.classList.remove('on');return}const c=LOY.cust;b.classList.add('on');b.innerHTML=`👤 ${esc(c.name.split(' ')[0])} · ${c.balance} ${c.unit==='STAMP'?'ختم':'نقطة'}`}
+async function loyInit(){try{const r=await Sync.api('/api/loyalty/status');LOY.on=!!r.on;LOY.err=r.on?'':'نظام الولاء غير مربوط بالخادم'}catch(e){LOY.on=false;LOY.err=e.message}loyChip()}
+setInterval(()=>{if(!LOY.on)loyInit()},60e3);setTimeout(loyInit,3000);
+function loyChip(){const b=$('#loyBtn');if(!b)return;b.classList.remove('hide');if(!LOY.cust){b.innerHTML='👤 العميل';b.classList.remove('on');return}const c=LOY.cust;b.classList.add('on');b.innerHTML=`👤 ${esc(c.name.split(' ')[0])} · ${c.balance} ${c.unit==='STAMP'?'ختم':'نقطة'}`}
 function loyClear(){LOY.cust=null;LOY.presence=null;loyChip()}
 async function loyCall(op,body){return Sync.api('/api/loyalty/'+op,{method:'POST',body:JSON.stringify(body)})}
 async function loyLookup(q){try{const r=await loyCall('lookup',q);LOY.cust=r;LOY.presence=r.presence||null;LOY.rules=r.rules||LOY.rules;loyChip();loyDlg();}catch(e){toast(e.message)}}
@@ -2751,7 +2752,7 @@ async function loyScan(){const v=$('#lqv');if(!v)return;try{const stream=await n
  const tick=async()=>{if(!me||me.stop||!document.body.contains(v))return loyStopScan();let val=null;try{if(det){const r=await det.detect(v);if(r[0])val=r[0].rawValue}else if(v.videoWidth){cv.width=v.videoWidth;cv.height=v.videoHeight;cx.drawImage(v,0,0);const d=cx.getImageData(0,0,cv.width,cv.height);const r=jsQR(d.data,d.width,d.height,{inversionAttempts:'dontInvert'});if(r)val=r.data}}catch(e){}
   if(val){loyStopScan();try{navigator.vibrate&&navigator.vibrate(80)}catch(e){}loyLookup({qr:val.trim()});return}setTimeout(tick,180)};tick()}
  catch(e){toast('تعذّر تشغيل الكاميرا — ابحث بالجوال');$('#lqv')&&($('#lqv').style.display='none')}}
-function loyDlg(){if(!LOY.on){toast('نظام الولاء غير مربوط');return}const c=LOY.cust;
+function loyDlg(){if(!LOY.on){toast('الولاء: '+(LOY.err||'جارٍ الاتصال…'));loyInit();return}const c=LOY.cust;
  if(!c){modal(`<h3>عميل الولاء</h3><video id="lqv" playsinline muted style="width:100%;max-height:320px;background:#000;border-radius:12px;object-fit:cover"></video><p style="color:var(--m);text-align:center;margin:6px 0">وجّه الكاميرا على QR بطاقة العميل في جواله</p>
   <label>أو ابحث برقم الجوال</label><div class="row"><input id="lph" type="tel" inputmode="tel" placeholder="05xxxxxxxx"><button class="p" style="flex:0 0 90px" onclick="loyStopScan();loyLookup({phone:$('#lph').value.trim()})">بحث</button></div>
   <button class="o" style="width:100%;margin-top:10px" onclick="loyStopScan();closeModal()">إلغاء</button>`);setTimeout(loyScan,50);return}
