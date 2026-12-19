@@ -2769,7 +2769,7 @@ function loyCups(sale){const cats=Array.isArray(S.settings.stampCats)?S.settings
  return sale.lines.filter(l=>l.price>0&&cats.includes(pc[l.pid])).reduce((a,l)=>a+l.qty,0)}
 async function loyEarn(sale){if(!sale.loy||sale.loy.st==='ok'||sale.loy.st==='skip')return;const L=sale.loy;try{
   const body={customerId:L.cid,externalRef:sale.no,amount:f2(sale.total),idempotencyKey:'pos-'+sale.id};
-  if(L.mode==='STAMPS'){let cups=loyCups(sale);const R=L.rules||{};if(R.maxCups)cups=Math.min(cups,R.maxCups);if(R.minStampHalalas)cups=Math.min(cups,Math.floor(Math.round(sale.total*100)/R.minStampHalalas));if(cups<1){L.st='skip';L.msg='لا توجد أكواب في الطلب';await put('sales',sale);return}body.cups=cups}
+  if(L.mode==='STAMPS'){let cups=loyCups(sale);const R=L.rules||{};if(R.maxCups)cups=Math.min(cups,R.maxCups);if(R.minStampHalalas)cups=Math.min(cups,Math.floor(Math.round(sale.total*100)/R.minStampHalalas));if(cups<1){const n=loyCups(sale);L.st='skip';L.msg=n<1?'ما فيه أكواب (شاي/قهوة/مشروبات) في الطلب':`مبلغ الطلب أقل من «أقل سعر للكوب» في إعدادات الولاء (${f2((R.minStampHalalas||0)/100)} ر.س)`;await put('sales',sale);toast('الولاء: ما انضاف ختم — '+L.msg);return}body.cups=cups}
   const r=await loyCall('earn',body);L.st='ok';L.pts=r.points;L.bal=r.balance;await put('sales',sale);toast(`🎁 ${L.name}: +${r.points} — الرصيد ${r.balance}`)}
  catch(e){if(/تعذّر الاتصال|Failed to fetch|NetworkError|HTTP 5/.test(e.message)){L.st='pending';L.tries=(L.tries||0)+1}else{L.st='rejected';L.msg=e.message;toast('الولاء: '+e.message)}await put('sales',sale)}}
 async function loyRetry(){if(!LOY.on)return;for(const s of await all('sales'))if(s.loy&&s.loy.st==='pending'&&(s.loy.tries||0)<20)await loyEarn(s)}
