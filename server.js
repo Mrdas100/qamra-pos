@@ -165,7 +165,7 @@ function scheduleReports() {
 // ---------- helpers ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
   '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.md': 'text/plain; charset=utf-8' };
-const PUBLIC_FILES = /^\/(index\.html|table\.html|sw\.js|manifest\.json|logo\.png|icon-192\.png|icon-512\.png|apple-touch-icon\.png|favicon\.ico)$/;
+const PUBLIC_FILES = /^\/(index\.html|table\.html|sw\.js|manifest\.json|logo\.png|icon-192\.png|icon-512\.png|apple-touch-icon\.png|favicon\.ico|jsqr\.js)$/;
 
 function cors(req, res) {
   const o = req.headers.origin;
@@ -361,6 +361,19 @@ async function api(req, res, url) {
   if (p === '/api/notify/preview' && req.method === 'GET') return send(res, 200, { text: await buildReport() });
   if (p === '/api/notify/test' && req.method === 'POST') {
     try { await sendReport(true); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  // ---- loyalty (WallaQamra) proxy: the key stays on the server ----
+  if (p === '/api/loyalty/status' && req.method === 'GET') return send(res, 200, { on: !!(process.env.LOYALTY_URL && process.env.LOYALTY_KEY) });
+  if ((m = p.match(/^\/api\/loyalty\/(lookup|earn|redeem|refund)$/)) && req.method === 'POST') {
+    const base = (process.env.LOYALTY_URL || '').replace(/\/$/, ''), key = process.env.LOYALTY_KEY || '';
+    if (!base || !key) return send(res, 503, { error: 'نظام الولاء غير مربوط' });
+    const b = await body(req);
+    try {
+      const r = await fetch(`${base}/api/cashier/${m[1]}`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-pos-key': key, 'x-real-ip': ip(req) }, body: JSON.stringify(b), signal: AbortSignal.timeout(12000) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok || j.ok === false) return send(res, r.status >= 400 ? r.status : 400, { error: (j.error && j.error.message) || ('الولاء: HTTP ' + r.status), code: j.error && j.error.code });
+      return send(res, 200, j.data || {});
+    } catch (e) { logErr('server', 'الولاء: ' + e.message); return send(res, 502, { error: 'تعذّر الاتصال بنظام الولاء', code: 'NETWORK' }); }
   }
   if (p === '/api/push' && req.method === 'POST') {
     const b = await body(req);
