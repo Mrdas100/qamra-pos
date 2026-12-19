@@ -29,7 +29,8 @@ async function migrate() {
       PRIMARY KEY (coll, id));
     CREATE INDEX IF NOT EXISTS docs_seq ON docs(seq);
     CREATE INDEX IF NOT EXISTS docs_live ON docs(coll) WHERE coll IN ('orders','calls');
-    CREATE TABLE IF NOT EXISTS backups(day date PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), n int NOT NULL, data jsonb NOT NULL);`);
+    CREATE TABLE IF NOT EXISTS backups(day date PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(), n int NOT NULL, data jsonb NOT NULL);
+    CREATE TABLE IF NOT EXISTS kv(k text PRIMARY KEY, v jsonb NOT NULL);`);
 }
 
 // ---------- daily snapshots (kept 30 days) ----------
@@ -42,8 +43,94 @@ async function snapshot() {
   console.log('snapshot', day, r.rows.length);
 }
 function scheduleSnapshots() {
-  snapshot().catch(e => console.error('snapshot', e));
-  setInterval(() => snapshot().catch(e => console.error('snapshot', e)), 6 * 3600e3).unref();
+  const run = () => snapshot().then(() => { health.lastBackup = Date.now(); }).catch(e => { console.error('snapshot', e); logErr('server', 'النسخ الاحتياطي: ' + e.message); });
+  run(); setInterval(run, 6 * 3600e3).unref();
+}
+
+// ---------- health monitor + daily Telegram report ----------
+const STARTED = Date.now();
+const health = { lastBackup: 0, errors: [] };           // errors: {at, src, msg}
+function logErr(src, msg) { health.errors.push({ at: Date.now(), src, msg: String(msg).slice(0, 200) }); if (health.errors.length > 300) health.errors.splice(0, 100); }
+async function kvGet(k, def) { const r = await pool.query('SELECT v FROM kv WHERE k=$1', [k]); return r.rows.length ? r.rows[0].v : def; }
+async function kvSet(k, v) { await pool.query('INSERT INTO kv(k,v) VALUES($1,$2) ON CONFLICT(k) DO UPDATE SET v=EXCLUDED.v', [k, JSON.stringify(v)]); }
+const riyadh = (t = Date.now()) => new Date(t + 3 * 3600e3);
+const rDay = (t) => riyadh(t).toISOString().slice(0, 10);
+const hhmm = (t) => riyadh(t).toISOString().slice(11, 16);
+const money = (n) => (Math.round((+n || 0) * 100) / 100).toFixed(2);
+const esc = (s) => String(s).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+async function tg(cfg, method, payload) {
+  const r = await fetch(`https://api.telegram.org/bot${cfg.token}/${method}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) });
+  const j = await r.json().catch(() => ({})); if (!j.ok) throw new Error(j.description || ('Telegram HTTP ' + r.status)); return j.result;
+}
+async function buildReport() {
+  const now = Date.now(), warn = [], lines = [];
+  // database
+  let dbOk = true, nDocs = 0;
+  try { nDocs = Number((await pool.query(`SELECT count(*) FROM docs WHERE NOT del`)).rows[0].count); } catch (e) { dbOk = false; warn.push('قاعدة البيانات لا تستجيب'); }
+  lines.push(`${dbOk ? '✅' : '❌'} الخادم وقاعدة البيانات${dbOk ? ` — تعمل (${nDocs} سجل)` : ''}`);
+  // backup
+  let lastB = health.lastBackup;
+  try { const r = await pool.query(`SELECT extract(epoch from max(at))*1000 AS t, count(*) AS n FROM backups`); lastB = Math.max(lastB, Number(r.rows[0].t) || 0); var nB = Number(r.rows[0].n); } catch (e) {}
+  const bAge = lastB ? (now - lastB) / 3600e3 : 999;
+  if (bAge > 7) warn.push('آخر نسخة احتياطية قديمة');
+  lines.push(`${bAge <= 7 ? '✅' : '⚠️'} النسخ الاحتياطي — آخر نسخة ${lastB ? rDay(lastB) + ' ' + hhmm(lastB) : 'لا يوجد'}${nB ? ` (${nB} نسخة محفوظة)` : ''}`);
+  // devices
+  const devs = await kvGet('devices', {});
+  const dl = Object.entries(devs).filter(([, d]) => now - d.seen < 7 * 864e5).sort((a, b) => b[1].seen - a[1].seen);
+  if (!dl.length) lines.push('ℹ️ الأجهزة — لم يتصل أي جهاز خلال الأسبوع');
+  else {
+    lines.push('📱 الأجهزة:');
+    for (const [id, d] of dl) {
+      const off = (now - d.seen) / 3600e3, ob = d.outbox || 0; let st = '✅';
+      if (ob > 0 && off > 1) { st = '⚠️'; warn.push(`جهاز ${d.prefix || id} فيه ${ob} عملية لم ترفع`); }
+      lines.push(`   ${st} ${esc(d.prefix || id)}${d.name ? ' · ' + esc(d.name) : ''} — آخر اتصال ${off < 1 ? 'قبل دقائق' : rDay(d.seen) + ' ' + hhmm(d.seen)}${ob ? ` · بانتظار الرفع: ${ob}` : ''}${d.printer ? ' · طابعة: ' + esc(d.printer) : ''}`);
+    }
+  }
+  // errors last 24h
+  const errs = health.errors.filter(e => now - e.at < 864e5);
+  const devErr = await kvGet('deverrors', []); const derr = devErr.filter(e => now - e.at < 864e5);
+  const all = errs.concat(derr);
+  if (all.length) warn.push(`${all.length} خطأ خلال 24 ساعة`);
+  lines.push(`${all.length ? '⚠️' : '✅'} الأخطاء خلال 24 ساعة — ${all.length ? all.length : 'لا يوجد'}`);
+  const uniq = {}; for (const e of all) { const k = e.src + ': ' + e.msg; uniq[k] = (uniq[k] || 0) + 1; }
+  Object.entries(uniq).sort((a, b) => b[1] - a[1]).slice(0, 5).forEach(([k, n]) => lines.push(`   • ${esc(k)}${n > 1 ? ' ×' + n : ''}`));
+  // sales yesterday
+  const y = rDay(now - 864e5);
+  try {
+    const r = await pool.query(`SELECT data FROM docs WHERE coll='sales' AND NOT del AND data->>'date'=$1`, [y]);
+    let n = 0, tot = 0, cash = 0, card = 0, ret = 0;
+    for (const { data: s } of r.rows) { if (s.type === 'return') ret++; else n++; tot += +s.total || 0; cash += +(s.pay && s.pay.cash) || 0; card += +(s.pay && s.pay.card) || 0; }
+    lines.push(`💰 مبيعات أمس (${y}): ${n} فاتورة — ${money(tot)} ر.س (نقدي ${money(cash)} · شبكة ${money(card)})${ret ? ` · مرتجعات ${ret}` : ''}`);
+  } catch (e) {}
+  // shifts
+  try {
+    const r = await pool.query(`SELECT data FROM docs WHERE coll='shifts' AND NOT del AND (data->>'closedAt') IS NULL`);
+    for (const { data: sh } of r.rows) { const h = (now - Date.parse(sh.openedAt)) / 3600e3; if (h > 20) warn.push(`وردية مفتوحة منذ ${Math.round(h)} ساعة`); }
+    lines.push(`🕒 الورديات المفتوحة: ${r.rows.length}`);
+  } catch (e) {}
+  // stuck table orders
+  try {
+    const r = await pool.query(`SELECT count(*) FROM docs WHERE coll='orders' AND data->>'status'='new' AND u < $1`, [now - 3600e3]);
+    const k = Number(r.rows[0].count); if (k) { warn.push(`${k} طلب طاولة معلّق أكثر من ساعة`); lines.push(`⚠️ طلبات طاولات معلّقة: ${k}`); }
+  } catch (e) {}
+  const head = warn.length ? `⚠️ <b>كاشير شاهي قمرا — يوجد ${warn.length} تنبيه</b>` : '✅ <b>كاشير شاهي قمرا — كل شيء تمام</b>';
+  return `${head}\n${rDay(now)} · ${hhmm(now)}\n\n${lines.join('\n')}${warn.length ? '\n\n<b>التنبيهات:</b>\n' + warn.map(w => '• ' + esc(w)).join('\n') : ''}\n\nيعمل الخادم منذ ${Math.round((now - STARTED) / 3600e3)} ساعة`;
+}
+async function sendReport(force) {
+  const cfg = await kvGet('notify', {});
+  if (!cfg.token || !cfg.chat) throw new Error('لم يتم ربط تيليجرام');
+  if (!force && !cfg.on) return false;
+  await tg(cfg, 'sendMessage', { chat_id: cfg.chat, text: await buildReport(), parse_mode: 'HTML', disable_web_page_preview: true });
+  return true;
+}
+function scheduleReports() {
+  setInterval(async () => {
+    try {
+      const cfg = await kvGet('notify', {}); if (!cfg.on || !cfg.token || !cfg.chat) return;
+      const r = riyadh(), today = rDay();
+      if (r.getUTCHours() === (cfg.hour ?? 9) && cfg.lastSent !== today) { cfg.lastSent = today; await kvSet('notify', cfg); await sendReport(); }
+    } catch (e) { console.error('report', e); logErr('server', 'التقرير اليومي: ' + e.message); }
+  }, 60e3).unref();
 }
 
 // ---------- helpers ----------
@@ -204,6 +291,44 @@ async function api(req, res, url) {
       'content-disposition': `attachment; filename="qamra-backup-${day}.json"` });
     return res.end(JSON.stringify({ app: 'qamra-pos', day, data: r.rows[0].data }));
   }
+  if (p === '/api/report' && req.method === 'POST') {          // device heartbeat + client errors
+    const b = await body(req); const dev = str(b.dev, 40); if (!dev) return send(res, 400, { error: 'dev' });
+    const devs = await kvGet('devices', {});
+    devs[dev] = { seen: Date.now(), prefix: str(b.prefix, 10), name: str(b.name, 40), outbox: Math.max(0, parseInt(b.outbox, 10) || 0), printer: str(b.printer, 20), ver: str(b.ver, 20) };
+    await kvSet('devices', devs);
+    if (Array.isArray(b.errors) && b.errors.length) {
+      const list = await kvGet('deverrors', []); const now = Date.now();
+      for (const e of b.errors.slice(0, 20)) list.push({ at: Number(e.at) || now, src: 'جهاز ' + (str(b.prefix, 10) || dev), msg: str(e.msg, 200) });
+      await kvSet('deverrors', list.filter(e => now - e.at < 3 * 864e5).slice(-300));
+    }
+    return send(res, 200, { ok: true });
+  }
+  if (p === '/api/notify' && req.method === 'GET') {
+    const c = await kvGet('notify', {});
+    return send(res, 200, { on: !!c.on, hour: c.hour ?? 9, chat: c.chat || '', hasToken: !!c.token, lastSent: c.lastSent || '' });
+  }
+  if (p === '/api/notify' && req.method === 'POST') {
+    const b = await body(req); const c = await kvGet('notify', {});
+    if (typeof b.token === 'string' && b.token.trim()) c.token = str(b.token, 100).trim();
+    if (b.chat != null) c.chat = str(String(b.chat), 40).trim();
+    if (b.on != null) c.on = !!b.on;
+    if (b.hour != null && isInt(Number(b.hour), 0, 23)) c.hour = Number(b.hour);
+    await kvSet('notify', c); return send(res, 200, { ok: true });
+  }
+  if (p === '/api/notify/detect' && req.method === 'POST') {
+    const c = await kvGet('notify', {}); if (!c.token) return send(res, 400, { error: 'أدخل رمز البوت أولاً' });
+    try {
+      const ups = await tg(c, 'getUpdates', { limit: 50 });
+      const m = ups.reverse().map(u => u.message || u.channel_post || u.my_chat_member).find(x => x && x.chat);
+      if (!m) return send(res, 404, { error: 'أرسل /start للبوت من تيليجرام ثم أعد المحاولة' });
+      c.chat = String(m.chat.id); await kvSet('notify', c);
+      return send(res, 200, { chat: c.chat, name: m.chat.title || [m.chat.first_name, m.chat.last_name].filter(Boolean).join(' ') || m.chat.username || '' });
+    } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/notify/preview' && req.method === 'GET') return send(res, 200, { text: await buildReport() });
+  if (p === '/api/notify/test' && req.method === 'POST') {
+    try { await sendReport(true); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); }
+  }
   if (p === '/api/push' && req.method === 'POST') {
     const b = await body(req);
     if (!Array.isArray(b.docs)) return send(res, 400, { error: 'docs required' });
@@ -245,11 +370,13 @@ const server = http.createServer(async (req, res) => {
     }
     return serveStatic(req, res, url);
   } catch (e) {
-    console.error(e);
+    console.error(e); logErr('server', (url.pathname || '') + ' ' + e.message);
     if (!res.headersSent) send(res, e.message === 'too large' ? 413 : 500, { error: 'server error' });
   }
 });
 server.keepAliveTimeout = 65e3;
 
-migrate().then(() => { server.listen(PORT, () => console.log('qamra-pos on ' + PORT)); scheduleSnapshots(); })
+process.on('uncaughtException', e => { console.error(e); logErr('server', e.message); });
+process.on('unhandledRejection', e => { console.error(e); logErr('server', (e && e.message) || String(e)); });
+migrate().then(() => { server.listen(PORT, () => console.log('qamra-pos on ' + PORT)); scheduleSnapshots(); scheduleReports(); })
   .catch(e => { console.error('DB init failed', e); process.exit(1); });

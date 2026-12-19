@@ -2584,6 +2584,10 @@ async function chain(){return (await kv('chain'))||{seq:0,icv:0,pih:DEF_SETTINGS
 
 // ---------- cloud sync (Railway API) ----------
 const API_BASE=/github\.io$/.test(location.hostname)?'https://web-production-8a03b3cd.up.railway.app':'';
+const ERRQ=[];function qErr(m){try{const msg=String(m||'').slice(0,200);if(!msg||/ResizeObserver|Script error/.test(msg))return;if(ERRQ.length<30)ERRQ.push({at:Date.now(),msg})}catch(e){}}
+addEventListener('error',e=>qErr(e.message+(e.lineno?' @'+e.lineno:'')));addEventListener('unhandledrejection',e=>qErr((e.reason&&e.reason.message)||e.reason));
+async function heartbeat(){if(!Sync.ready)return;try{const ob=Object.keys((await kv('outbox'))||{}).length;const ch=await chain();const errs=ERRQ.splice(0);await Sync.api('/api/report',{method:'POST',body:JSON.stringify({dev:String(DEV||'?'),prefix:ch.prefix,name:S.user?S.user.name:'',outbox:ob,printer:prCfg().mode,ver:'v52',errors:errs})})}catch(e){}}
+setInterval(heartbeat,10*60e3);setTimeout(heartbeat,15e3);
 const Sync={user:null,ready:false,es:null,
  st(t,c){const e=$('#syncSt');if(e){e.textContent=c;e.title=t}},
  tok(){try{return localStorage.getItem('qp_tok')}catch(e){return null}},
@@ -2971,7 +2975,20 @@ async function renCat(id,n){const c=S.cats.find(x=>x.id===id);c.name=n;await put
 async function mvCat(i,d){const j=i+d;if(j<0||j>=S.cats.length)return;[S.cats[i],S.cats[j]]=[S.cats[j],S.cats[i]];for(let k=0;k<S.cats.length;k++){S.cats[k].order=k;await put('cats',S.cats[k])}await reloadCatalog();window._drawCats()}
 
 // ---------- settings ----------
-async function renderSettings(m){const st=S.settings;const prc=prCfg();const pref=(await chain()).prefix;const users=await all('users');const lastB=await kv('lastBackup');
+async function ntfLoad(n=0){const box=$('#ntf');if(!box){if(n<40&&S.page==='settings')setTimeout(()=>ntfLoad(n+1),100);return}if(!Sync.ready){box.innerHTML='<p style="color:var(--m);margin:0">سجّل دخول المزامنة السحابية أولاً لتفعيل التقرير.</p>';return}
+ try{const c=await Sync.api('/api/notify');box.innerHTML=`<p style="color:var(--m);margin:0 0 10px">يوصلك كل يوم على <strong>تيليجرام</strong> تقرير: حالة الخادم وقاعدة البيانات، النسخ الاحتياطي، اتصال كل جهاز والعمليات المعلّقة، الأخطاء خلال 24 ساعة، مبيعات أمس، والورديات المفتوحة.</p>
+ <label style="display:flex;gap:8px;align-items:center;font-size:16px"><input type="checkbox" id="n_on" style="width:auto" ${c.on?'checked':''}> تفعيل التقرير اليومي</label>
+ <div class="row" style="align-items:end"><div><label>وقت الإرسال (توقيت الرياض)</label><select id="n_hr">${Array.from({length:24},(_,h)=>`<option value="${h}" ${h===c.hour?'selected':''}>${String(h).padStart(2,'0')}:00</option>`).join('')}</select></div></div>
+ <details ${c.hasToken&&c.chat?'':'open'} style="margin:10px 0"><summary style="cursor:pointer;font-weight:600">ربط تيليجرام ${c.hasToken&&c.chat?'✅':'(مطلوب مرة وحدة)'}</summary>
+ <ol style="color:var(--m);line-height:1.9;padding-inline-start:20px;margin:8px 0"><li>افتح <strong>@BotFather</strong> في تيليجرام ← <strong>/newbot</strong> ← اختر اسم، وانسخ الرمز (Token).</li><li>الصق الرمز هنا واضغط حفظ.</li><li>افتح البوت الجديد واضغط <strong>Start</strong>، ثم اضغط «ربط تلقائي».</li></ol>
+ <label>رمز البوت (Token)</label><input id="n_tok" placeholder="${c.hasToken?'محفوظ ✓ — اتركه فاضي إذا ما تبي تغيّره':'123456:ABC...'}" autocomplete="off">
+ <div class="row" style="align-items:end;margin-top:6px"><div><label>معرّف المحادثة (Chat ID)</label><input id="n_chat" value="${esc(c.chat)}" placeholder="يتعبّى تلقائياً"></div><button class="o" style="flex:0;white-space:nowrap" onclick="ntfDetect()">ربط تلقائي</button></div></details>
+ <div class="row"><button class="p" onclick="ntfSave()">حفظ</button><button class="o" onclick="ntfTest()">إرسال تقرير الآن (تجربة)</button></div>
+ <small style="color:var(--m)">${c.lastSent?'آخر تقرير أُرسل: '+c.lastSent:'لم يُرسل تقرير بعد'}</small>`}catch(e){box.innerHTML='<p style="color:var(--bad);margin:0">تعذّر التحميل: '+esc(e.message)+'</p>'}}
+async function ntfSave(silent){try{await Sync.api('/api/notify',{method:'POST',body:JSON.stringify({on:$('#n_on').checked,hour:+$('#n_hr').value,token:$('#n_tok').value.trim(),chat:$('#n_chat').value.trim()})});if(!silent){toast('تم الحفظ');ntfLoad()}}catch(e){toast(e.message)}}
+async function ntfDetect(){await ntfSave(true);try{const r=await Sync.api('/api/notify/detect',{method:'POST',body:'{}'});toast('تم الربط'+(r.name?' مع '+r.name:''));ntfLoad()}catch(e){toast(e.message)}}
+async function ntfTest(){await ntfSave(true);try{await Sync.api('/api/notify/test',{method:'POST',body:'{}'});toast('تم إرسال التقرير — شيّك تيليجرام')}catch(e){toast(e.message)}}
+async function renderSettings(m){setTimeout(ntfLoad,0);const st=S.settings;const prc=prCfg();const pref=(await chain()).prefix;const users=await all('users');const lastB=await kv('lastBackup');
  m.innerHTML=`<div class="page" style="max-width:760px"><h2>بيانات المنشأة (تظهر في الفاتورة)</h2>
  <div class="row"><div><label>الاسم التجاري</label><input id="s_name" value="${esc(st.name)}"></div><div><label>اسم المنشأة القانوني</label><input id="s_legal" value="${esc(st.legal)}"></div></div>
  <div class="row"><div><label>الرقم الضريبي</label><input id="s_vat" value="${esc(st.vat)}"></div><div><label>السجل التجاري / الرقم الموحد</label><input id="s_cr" value="${esc(st.cr)}"></div></div>
@@ -2997,6 +3014,7 @@ async function renderSettings(m){const st=S.settings;const prc=prCfg();const pre
  <p style="color:var(--m)">الخادم يحفظ نسخة تلقائية كل 6 ساعات ويحتفظ بآخر 30 يوم. <a href="#" onclick="srvBackups();return false">عرض نسخ الخادم</a></p>
  <div class="row"><button class="o" onclick="srvBackup('now')">تنزيل نسخة من الخادم الآن</button></div>
  <div class="row"><button class="g" onclick="backup()">تنزيل نسخة احتياطية</button><button class="o" onclick="$('#rf').click()">استرجاع نسخة</button></div><input type="file" id="rf" accept=".json" class="hide">
+ <h2 style="margin-top:24px">🔔 تقرير حالة النظام اليومي</h2><div id="ntf" class="card" style="padding:14px"><p style="color:var(--m);margin:0">جارٍ التحميل…</p></div>
  <h2 style="margin-top:24px">الفوترة الإلكترونية (هيئة الزكاة)</h2><p style="color:var(--m)">الفواتير الحالية تحمل رمز QR المطلوب في المرحلة الأولى، ويُحفظ لكل فاتورة رقم UUID وعدّاد وسلسلة Hash جاهزة للربط. الربط مع منصة فاتورة (المرحلة الثانية) يُفعَّل لاحقاً. الفواتير المعلّقة للإرسال: <b id="zp">…</b></p></div>`;
  $('#rf').onchange=restore;$('#rh_f').onchange=async e=>{const f=e.target.files[0];if(f)setRcImg('rcHead',await resizeImgPNG(f,576))};$('#rf_f').onchange=async e=>{const f=e.target.files[0];if(f)setRcImg('rcFoot',await resizeImgPNG(f,576))};if($('#syOk'))$('#syOk').onclick=async()=>{try{await Sync.login($('#sy_e').value.trim(),$('#sy_p').value);toast('تم الاتصال');setTimeout(render,500)}catch(e){toast('فشل الدخول: '+e.message)}};$('#zp').textContent=(await all('sales')).filter(s=>s.zatca==='pending').length}
 function resizeImgPNG(file,max){return new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>{const im=new Image();im.onload=()=>{const k=max/im.width;const c=document.createElement('canvas');c.width=max;c.height=Math.round(im.height*k);const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(im,0,0,c.width,c.height);ditherCanvas(c);res(c.toDataURL('image/png'))};im.onerror=rej;im.src=r.result};r.onerror=rej;r.readAsDataURL(file)})}
