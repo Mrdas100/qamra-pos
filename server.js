@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const crypto = require('crypto');
 const { Pool } = require('pg');
+const zlib = require('zlib');
 
 const PORT = process.env.PORT || 8080;
 const ROOT = __dirname;
@@ -132,12 +133,31 @@ async function sendReport(force) {
   await tg(cfg, 'sendMessage', { chat_id: cfg.chat, text: await buildReport(), parse_mode: 'HTML', disable_web_page_preview: true });
   return true;
 }
+async function sendBackup(force) {
+  const cfg = await kvGet('notify', {});
+  if (!cfg.token || !cfg.chat) throw new Error('لم يتم ربط تيليجرام');
+  if (!force && cfg.backup === false) return false;
+  await snapshot(); health.lastBackup = Date.now();
+  const day = rDay();
+  const r = await pool.query(`SELECT data, n FROM backups WHERE day=$1`, [day]);
+  if (!r.rows.length) throw new Error('لا توجد نسخة');
+  const data = r.rows[0].data, n = r.rows[0].n;
+  const gz = zlib.gzipSync(Buffer.from(JSON.stringify({ app: 'qamra-pos', day, at: new Date().toISOString(), data })), { level: 9 });
+  const cnt = (k) => (data[k] || []).length;
+  const fd = new FormData();
+  fd.append('chat_id', cfg.chat);
+  fd.append('caption', `💾 نسخة احتياطية — ${dLabel(Date.now())} · ${hhmm(Date.now())}\n${n.toLocaleString('en-US')} سجل · ${(gz.length / 1048576).toFixed(2)} MB\nفواتير: ${cnt('sales')} · منتجات: ${cnt('products')} · ورديات: ${cnt('shifts')} · مصروفات: ${cnt('expenses')}\n\nللاسترجاع: الإعدادات ← استرجاع نسخة ← اختر هذا الملف`);
+  fd.append('document', new Blob([gz], { type: 'application/gzip' }), `qamra-backup-${day}.json.gz`);
+  const res = await fetch(`https://api.telegram.org/bot${cfg.token}/sendDocument`, { method: 'POST', body: fd });
+  const j = await res.json().catch(() => ({})); if (!j.ok) throw new Error(j.description || 'Telegram HTTP ' + res.status);
+  return true;
+}
 function scheduleReports() {
   setInterval(async () => {
     try {
       const cfg = await kvGet('notify', {}); if (!cfg.on || !cfg.token || !cfg.chat) return;
       const r = riyadh(), today = rDay();
-      if (r.getUTCHours() === (cfg.hour ?? 9) && cfg.lastSent !== today) { cfg.lastSent = today; await kvSet('notify', cfg); await sendReport(); }
+      if (r.getUTCHours() === (cfg.hour ?? 9) && cfg.lastSent !== today) { cfg.lastSent = today; await kvSet('notify', cfg); await sendReport(); if (cfg.backup !== false) await sendBackup().catch(e => logErr('server', 'إرسال النسخة لتيليجرام: ' + e.message)); }
     } catch (e) { console.error('report', e); logErr('server', 'التقرير اليومي: ' + e.message); }
   }, 60e3).unref();
 }
@@ -314,13 +334,14 @@ async function api(req, res, url) {
   }
   if (p === '/api/notify' && req.method === 'GET') {
     const c = await kvGet('notify', {});
-    return send(res, 200, { on: !!c.on, hour: c.hour ?? 9, chat: c.chat || '', hasToken: !!c.token, lastSent: c.lastSent || '' });
+    return send(res, 200, { on: !!c.on, backup: c.backup !== false, hour: c.hour ?? 9, chat: c.chat || '', hasToken: !!c.token, lastSent: c.lastSent || '' });
   }
   if (p === '/api/notify' && req.method === 'POST') {
     const b = await body(req); const c = await kvGet('notify', {});
     if (typeof b.token === 'string' && b.token.trim()) c.token = str(b.token, 100).trim();
     if (b.chat != null) c.chat = str(String(b.chat), 40).trim();
     if (b.on != null) c.on = !!b.on;
+    if (b.backup != null) c.backup = !!b.backup;
     if (b.hour != null && isInt(Number(b.hour), 0, 23)) c.hour = Number(b.hour);
     await kvSet('notify', c); return send(res, 200, { ok: true });
   }
@@ -333,6 +354,9 @@ async function api(req, res, url) {
       c.chat = String(m.chat.id); await kvSet('notify', c);
       return send(res, 200, { chat: c.chat, name: m.chat.title || [m.chat.first_name, m.chat.last_name].filter(Boolean).join(' ') || m.chat.username || '' });
     } catch (e) { return send(res, 400, { error: e.message }); }
+  }
+  if (p === '/api/notify/backup' && req.method === 'POST') {
+    try { await sendBackup(true); return send(res, 200, { ok: true }); } catch (e) { return send(res, 400, { error: e.message }); }
   }
   if (p === '/api/notify/preview' && req.method === 'GET') return send(res, 200, { text: await buildReport() });
   if (p === '/api/notify/test' && req.method === 'POST') {
