@@ -20,4 +20,7 @@ idle();
 function hook(c){c.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};try{c.send('ready')}catch(x){}}
 if(navigator.presentation&&navigator.presentation.receiver){navigator.presentation.receiver.connectionList.then(l=>{l.connections.forEach(hook);l.onconnectionavailable=e=>hook(e.connection)})}
 try{const bc=new BroadcastChannel('qp_cd');bc.onmessage=e=>show(e.data)}catch(x){}
+const dev=new URLSearchParams(location.search).get('dev');
+if(dev){let es,pt;const poll=()=>fetch('/api/cd?dev='+encodeURIComponent(dev)).then(r=>r.json()).then(show).catch(()=>{});
+ const go=()=>{try{es=new EventSource('/api/cd/stream?dev='+encodeURIComponent(dev));es.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};es.onopen=()=>{clearInterval(pt);pt=null};es.onerror=()=>{if(!pt)pt=setInterval(poll,2000)}}catch(x){pt=setInterval(poll,2000)}};go()}
 </script></body></html>

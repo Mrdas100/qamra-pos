@@ -165,8 +165,8 @@ function scheduleReports() {
 
 // ---------- helpers ----------
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.json': 'application/json',
-  '.png': 'image/png', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.md': 'text/plain; charset=utf-8' };
-const PUBLIC_FILES = /^\/(index\.html|table\.html|sw\.js|manifest\.json|logo\.png|icon-192\.png|icon-512\.png|apple-touch-icon\.png|favicon\.ico|jsqr\.js|cd\.html|loyqr\.png)$/;
+  '.png': 'image/png', '.apk': 'application/vnd.android.package-archive', '.jpg': 'image/jpeg', '.svg': 'image/svg+xml', '.ico': 'image/x-icon', '.webmanifest': 'application/manifest+json', '.md': 'text/plain; charset=utf-8' };
+const PUBLIC_FILES = /^\/(index\.html|table\.html|sw\.js|manifest\.json|logo\.png|icon-192\.png|icon-512\.png|apple-touch-icon\.png|favicon\.ico|jsqr\.js|cd\.html|loyqr\.png|cd\.apk)$/;
 
 function cors(req, res) {
   const o = req.headers.origin;
@@ -216,6 +216,7 @@ function authOf(req, url) {
 
 // ---------- live stream ----------
 const streams = new Set();
+const CDS = new Map(), CDW = new Map();
 function notify() { for (const r of streams) r.write('data: ' + Date.now() + '\n\n'); }
 setInterval(() => { for (const r of streams) r.write(': ping\n\n'); }, 25e3).unref();
 
@@ -307,10 +308,28 @@ async function api(req, res, url) {
     return send(res, 200, { ok: true });
   }
 
+  // ---- customer display relay (public read, no PII) ----
+  if (p === '/api/cd/stream' && req.method === 'GET') {
+    const dev = str(url.searchParams.get('dev') || 'A', 4);
+    res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no', 'access-control-allow-origin': '*' });
+    const cur = CDS.get(dev); res.write('retry: 2000\ndata: ' + JSON.stringify(cur ? cur.d : { t: 'idle' }) + '\n\n');
+    let set = CDW.get(dev); if (!set) CDW.set(dev, set = new Set()); set.add(res);
+    const ka = setInterval(() => { try { res.write(': k\n\n'); } catch (e) {} }, 25000);
+    req.on('close', () => { set.delete(res); clearInterval(ka); });
+    return;
+  }
+  if (p === '/api/cd' && req.method === 'GET') { const cur = CDS.get(str(url.searchParams.get('dev') || 'A', 4)); return send(res, 200, cur ? cur.d : { t: 'idle' }); }
   // ---- authenticated ----
   const who = authOf(req, url);
   if (!who) return send(res, 401, { error: 'unauthorized' });
 
+  if (p === '/api/cd' && req.method === 'POST') {
+    const b = await body(req); const dev = str(b.dev || 'A', 4); const d = b.d && typeof b.d === 'object' ? b.d : { t: 'idle' };
+    if (Array.isArray(d.lines)) d.lines = d.lines.slice(0, 60).map(l => ({ name: str(l.name, 80), qty: +l.qty || 0, amt: +l.amt || 0 }));
+    CDS.set(dev, { d, at: Date.now() }); const msg = 'data: ' + JSON.stringify(d) + '\n\n';
+    for (const r of CDW.get(dev) || []) { try { r.write(msg); } catch (e) {} }
+    return send(res, 200, { ok: true, viewers: (CDW.get(dev) || new Set()).size });
+  }
   if (p === '/api/stream') {
     res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive', 'x-accel-buffering': 'no' });
     res.write('retry: 3000\ndata: hello\n\n');
