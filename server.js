@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { Pool } = require('pg');
 const zlib = require('zlib');
 const DLV = require('./delivery');
+const webpush = require('web-push');
 
 const PORT = process.env.PORT || 8080;
 const ROOT = __dirname;
@@ -229,6 +230,37 @@ async function upsert(client, coll, d) {
     [coll, String(d.id), d, u, !!d._del]);
 }
 
+
+// ---------- Web Push (manager sale notifications) ----------
+let VAPID = null;
+async function vapid() {
+  if (VAPID) return VAPID;
+  let k = await kvGet('vapid', null);
+  if (!k || !k.publicKey) { k = webpush.generateVAPIDKeys(); await kvSet('vapid', k); }
+  webpush.setVapidDetails('mailto:mmrdas100@gmail.com', k.publicKey, k.privateKey); VAPID = k; return k;
+}
+const METH = { cash: 'نقدي', card: 'شبكة', split: 'مختلط', app: 'تطبيق' };
+async function pushSales(sales) {
+  try {
+    const subs = await kvGet('wpsubs', []); if (!subs.length) return; await vapid();
+    const today = sales[0].date; const r = await pool.query(`SELECT COALESCE(SUM((data->>'total')::numeric),0) t, COUNT(*) n FROM docs WHERE coll='sales' AND NOT del AND data->>'date'=$1`, [today]);
+    const dayT = Number(r.rows[0].t).toFixed(2), dayN = r.rows[0].n;
+    let dead = [];
+    for (const sl of sales) {
+      const ret = sl.type === 'return'; const m = sl.method === 'app' && sl.dlv ? sl.dlv.name : (METH[sl.method] || sl.method || '');
+      const items = (sl.lines || []).reduce((a, l) => a + (Number(l.qty) || 0), 0);
+      const payload = JSON.stringify({ title: (ret ? '↩️ مرتجع ' : '💰 بيع جديد ') + Math.abs(Number(sl.total) || 0).toFixed(2) + ' ر.س',
+        body: `${m} · ${items} صنف · ${sl.user || ''}${sl.orderType ? ' · ' + sl.orderType : ''}\nمبيعات اليوم: ${dayT} ر.س (${dayN} فاتورة)`, tag: 'sale-' + sl.id, url: '/?p=' });
+      for (const s of subs) {
+        if (s.min && !ret && Math.abs(Number(sl.total) || 0) < s.min) continue;
+        try { await webpush.sendNotification(s.sub, payload, { TTL: 3600, urgency: 'high' }); }
+        catch (e) { if (e.statusCode === 404 || e.statusCode === 410) dead.push(s.sub.endpoint); else console.error('wpush', e.statusCode || e.message); }
+      }
+    }
+    if (dead.length) await kvSet('wpsubs', subs.filter(s => !dead.includes(s.sub.endpoint)));
+  } catch (e) { console.error('pushSales', e.message); }
+}
+
 let menuCache = null;
 async function menu() {
   if (menuCache && Date.now() - menuCache.at < 60e3) return menuCache.v;
@@ -370,6 +402,18 @@ async function api(req, res, url) {
     const r = await pool.query(`SELECT coll,data FROM docs WHERE coll IN ('orders','calls') AND data->>'status'='new' ORDER BY u`);
     return send(res, 200, { orders: r.rows.filter(x => x.coll === 'orders').map(x => { const { raw, ...d } = x.data; return d; }), calls: r.rows.filter(x => x.coll === 'calls').map(x => x.data) });
   }
+  if (p === '/api/wpush/key' && req.method === 'GET') { const k = await vapid(); const subs = await kvGet('wpsubs', []); return send(res, 200, { key: k.publicKey, n: subs.length }); }
+  if (p === '/api/wpush/sub' && req.method === 'POST') {
+    const b = await body(req); if (!b.sub || !b.sub.endpoint || !/^https:\/\//.test(b.sub.endpoint)) return send(res, 400, { error: 'bad sub' });
+    let subs = (await kvGet('wpsubs', [])).filter(s => s.sub.endpoint !== b.sub.endpoint);
+    if (!b.off) subs.push({ sub: b.sub, label: str(b.label, 40), min: Math.max(0, +b.min || 0), at: Date.now() });
+    await kvSet('wpsubs', subs.slice(-20)); return send(res, 200, { ok: true, n: subs.length });
+  }
+  if (p === '/api/wpush/test' && req.method === 'POST') {
+    const b = await body(req); const subs = await kvGet('wpsubs', []); const s = subs.find(x => x.sub.endpoint === (b.endpoint || '')); if (!s) return send(res, 404, { error: 'هذا الجهاز غير مشترك' });
+    await vapid(); try { await webpush.sendNotification(s.sub, JSON.stringify({ title: '🔔 شاهي قمرا', body: 'الإشعارات شغالة ✓ — بيوصلك إشعار مع كل بيع', tag: 'test', url: '/' })); return send(res, 200, { ok: true }); }
+    catch (e) { return send(res, 200, { ok: false, error: String(e.statusCode || e.message) }); }
+  }
   if (p === '/api/dlv/config' && req.method === 'GET') {
     const cfg = await kvGet('dlv', {}); const base = 'https://' + (req.headers['x-forwarded-host'] || req.headers.host);
     return send(res, 200, { platforms: Object.entries(DLV.PLATFORMS).map(([k, P]) => { const c = (cfg.platforms || {})[k] || {}; return { k, name: P.name, color: P.color, on: c.on !== false && !!c.secret, hook: c.secret ? `${base}/api/dlv/hook/${k}/${c.secret}` : '', apiBase: c.apiBase || '', hasKey: !!c.apiKey }; }) });
@@ -469,11 +513,15 @@ async function api(req, res, url) {
     const client = await pool.connect();
     try {
       await client.query('BEGIN');
+      const sIds = b.docs.filter(x => x && x.c === 'sales' && x.d && x.d.id != null && !x.d._del).map(x => String(x.d.id));
+      const had = sIds.length ? new Set((await client.query(`SELECT id FROM docs WHERE coll='sales' AND id = ANY($1)`, [sIds])).rows.map(r => r.id)) : new Set();
+      var newSales = b.docs.filter(x => x && x.c === 'sales' && x.d && x.d.id != null && !x.d._del && !had.has(String(x.d.id)) && Date.now() - Date.parse(x.d.at || 0) < 6 * 3600e3).map(x => x.d);
       for (const x of b.docs) { if (!x || !x.c || !x.d || x.d.id == null || !/^[a-z]{2,20}$/.test(x.c)) continue; await upsert(client, x.c, x.d); }
       await client.query('COMMIT');
     } catch (e) { await client.query('ROLLBACK'); throw e; } finally { client.release(); }
     if (b.docs.some(x => x && /^(cats|products|meta)$/.test(x.c))) menuCache = null;
     notify();
+    if (newSales && newSales.length) pushSales(newSales);
     return send(res, 200, { ok: true, n: b.docs.length });
   }
   return send(res, 404, { error: 'not found' });
