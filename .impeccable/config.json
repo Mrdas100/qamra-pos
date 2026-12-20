@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-12-03T09:16:55.979Z",
         "reason": "Brand palette: warm paper canvas derived from Shahi Qamra's own cream #F6EFE4 (user's logo/sticker files), codified in DESIGN.md"
+      },
+      {
+        "rule": "cream-palette",
+        "value": "*",
+        "files": [
+          "cd.html"
+        ],
+        "createdAt": "2026-12-20T02:49:59.895Z",
+        "reason": "brand palette: cream + maroon matches the Shahi Qamra cashier app (var(--c)) and the café's interior/logo wall; agent decision"
       }
     ]
   }

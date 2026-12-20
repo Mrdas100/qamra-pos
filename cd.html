@@ -54,11 +54,11 @@ function show(d){clearTimeout(tmr);if(!d||d.t==='idle'||(d.t==='cart'&&!(d.lines
  if(d.t==='thanks'){m.innerHTML=`<div class="idle"><div class="big">❤️</div><h1>شكـراً لـك</h1><p>الإجمالي ${f2(d.total)} ر.س</p><p>نتشـرف بزيارتـك مـرة ثانيـة</p></div>`;tmr=setTimeout(idle,7000);return}
  const ls=d.lines.slice(-9);m.innerHTML=`<div class="lines">${d.lines.length>9?'<div class="disc">… +'+(d.lines.length-9)+'</div>':''}${ls.map(l=>`<div class="ln"><span>${esc(l.name)}&nbsp;&nbsp;<span class="q">×${l.qty}</span></span><b>${f2(l.amt)}</b></div>`).join('')}</div>${d.disc>0?`<div class="disc">خصم: −${f2(d.disc)} ر.س</div>`:''}<div class="tot"><span>الإجمالي (شامل الضريبة)</span><b>${f2(d.total)} <small style="font-size:3vh">ر.س</small></b></div>`}
 function loadAds(){fetch('/api/cd/ads').then(r=>r.json()).then(j=>{ADS=j;buildSlides()}).catch(()=>{})}
-buildSlides();loadAds();setInterval(loadAds,10*60e3);idle();
+buildSlides();loadAds();setInterval(loadAds,10*60e3);setInterval(()=>{if(idleOn)location.reload()},3*3600e3);idle();
 function hook(c){c.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};try{c.send('ready')}catch(x){}}
 if(navigator.presentation&&navigator.presentation.receiver){navigator.presentation.receiver.connectionList.then(l=>{l.connections.forEach(hook);l.onconnectionavailable=e=>hook(e.connection)})}
 try{const bc=new BroadcastChannel('qp_cd');bc.onmessage=e=>show(e.data)}catch(x){}
 const dev=new URLSearchParams(location.search).get('dev');
 if(dev){let es,pt;const st=document.getElementById('st');const poll=()=>fetch('/api/cd?dev='+encodeURIComponent(dev)).then(r=>r.json()).then(show).catch(()=>{});
- try{es=new EventSource('/api/cd/stream?dev='+encodeURIComponent(dev));es.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};es.addEventListener('ads',loadAds);es.onopen=()=>{clearInterval(pt);pt=null;st.textContent='● '+dev};es.onerror=()=>{st.textContent='○ '+dev;if(!pt)pt=setInterval(poll,2000)}}catch(x){pt=setInterval(poll,2000)}}
+ try{es=new EventSource('/api/cd/stream?dev='+encodeURIComponent(dev));es.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};es.addEventListener('ads',loadAds);let lost=false;es.onopen=()=>{if(lost&&idleOn){location.reload();return}clearInterval(pt);pt=null;st.textContent='● '+dev};es.onerror=()=>{lost=true;st.textContent='○ '+dev;if(!pt)pt=setInterval(poll,2000)}}catch(x){pt=setInterval(poll,2000)}}
 </script></body></html>
