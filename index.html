@@ -2735,7 +2735,7 @@ function cdPayload(){const t=totals();return{t:'cart',lines:S.cart.map(l=>({name
 function cdSend(d){d=d||cdPayload();try{if(CD.conn&&CD.conn.state==='connected')CD.conn.send(JSON.stringify(d))}catch(e){}try{CD.bc&&CD.bc.postMessage(d)}catch(e){}}
 function cdHook(c){CD.conn=c;try{localStorage.setItem('qp_cdid',c.id)}catch(e){}c.onconnect=()=>{cdSend();cdBtn()};c.onmessage=()=>cdSend();c.onclose=c.onterminate=()=>{CD.conn=null;cdBtn()};cdBtn();setTimeout(cdSend,300)}
 function cdReq(){if(!CD.req&&window.PresentationRequest){try{CD.req=new PresentationRequest([location.origin+'/cd.html'])}catch(e){}}return CD.req}
-async function cdStart(){const r=cdReq();if(!r){toast('متصفح هذا الجهاز ما يدعم شاشة العميل — جرّب Chrome');window.open('/cd.html','qpcd');return}
+async function cdStart(){const r=cdReq();if(!r){toast('متصفح هذا الجهاز ما يدعم شاشة العميل');return}
  if(CD.conn&&CD.conn.state==='connected'){confirmBox('إيقاف شاشة العميل؟',()=>{try{CD.conn.terminate()}catch(e){}CD.conn=null;cdBtn()});return}
  try{cdHook(await r.start());toast('✅ شاشة العميل شغالة')}catch(e){toast(e&&e.name==='NotFoundError'?'ما لقيت شاشة ثانية متصلة بهذا الجهاز':e&&e.name==='NotAllowedError'?'تم الإلغاء':'تعذّر تشغيل شاشة العميل: '+(e.message||e.name))}}
 function cdBtn(){const b=$('#cdBtn');if(b)b.classList.toggle('on',!!(CD.conn&&CD.conn.state==='connected'))}
