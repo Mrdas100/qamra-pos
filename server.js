@@ -319,10 +319,34 @@ async function api(req, res, url) {
     return;
   }
   if (p === '/api/cd' && req.method === 'GET') { const cur = CDS.get(str(url.searchParams.get('dev') || 'A', 4)); return send(res, 200, cur ? cur.d : { t: 'idle' }); }
+  if (p === '/api/cd/ads' && req.method === 'GET') {
+    const c = await kvGet('cdads', {}); res.setHeader('access-control-allow-origin', '*');
+    return send(res, 200, { ads: (c.ads || []).filter(a => a.on !== false), builtin: c.builtin || {}, dur: c.dur || 8 });
+  }
+  if ((m = p.match(/^\/api\/cd\/img\/([a-z0-9]{6,24})$/)) && req.method === 'GET') {
+    const d = await kvGet('cdimg:' + m[1], null); if (!d || typeof d !== 'string') return send(res, 404, { error: 'nf' });
+    const i = d.indexOf(','); const mime = d.slice(5, d.indexOf(';'));
+    res.writeHead(200, { 'content-type': mime, 'cache-control': 'public, max-age=31536000, immutable' }); return res.end(Buffer.from(d.slice(i + 1), 'base64'));
+  }
   // ---- authenticated ----
   const who = authOf(req, url);
   if (!who) return send(res, 401, { error: 'unauthorized' });
 
+  if (p === '/api/cd/ads/admin' && req.method === 'GET') { const c = await kvGet('cdads', {}); return send(res, 200, { ads: c.ads || [], builtin: c.builtin || {}, dur: c.dur || 8 }); }
+  if (p === '/api/cd/ads' && req.method === 'POST') {
+    const b = await body(req); const c = await kvGet('cdads', {}); c.ads = c.ads || [];
+    if (b.op === 'add' && typeof b.img === 'string' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(b.img) && b.img.length < 6e6) {
+      if (c.ads.length >= 15) return send(res, 400, { error: 'الحد 15 إعلان' });
+      const id = crypto.randomBytes(6).toString('hex'); await kvSet('cdimg:' + id, b.img);
+      c.ads.push({ id, title: str(b.title, 80), sub: str(b.sub, 120), on: true });
+    } else if (b.op === 'del') { c.ads = c.ads.filter(a => a.id !== b.id); await pool.query('DELETE FROM kv WHERE k=$1', ['cdimg:' + str(b.id, 24)]); }
+    else if (b.op === 'set') { const a = c.ads.find(x => x.id === b.id); if (a) { if (typeof b.on === 'boolean') a.on = b.on; if (typeof b.title === 'string') a.title = str(b.title, 80); if (typeof b.sub === 'string') a.sub = str(b.sub, 120); } }
+    else if (b.op === 'move') { const i = c.ads.findIndex(x => x.id === b.id), j = i + (b.dir > 0 ? 1 : -1); if (i >= 0 && j >= 0 && j < c.ads.length) [c.ads[i], c.ads[j]] = [c.ads[j], c.ads[i]]; }
+    else if (b.op === 'builtin') { c.builtin = { ...(c.builtin || {}), ...(b.builtin || {}) }; if (b.dur) c.dur = Math.max(4, Math.min(30, +b.dur || 8)); }
+    else return send(res, 400, { error: 'bad op' });
+    await kvSet('cdads', c); const msg = 'event: ads\ndata: 1\n\n'; for (const set of CDW.values()) for (const r of set) { try { r.write(msg); } catch (e) {} }
+    return send(res, 200, { ok: true, ads: c.ads, builtin: c.builtin || {}, dur: c.dur || 8 });
+  }
   if (p === '/api/cd' && req.method === 'POST') {
     const b = await body(req); const dev = str(b.dev || 'A', 4); const d = b.d && typeof b.d === 'object' ? b.d : { t: 'idle' };
     if (Array.isArray(d.lines)) d.lines = d.lines.slice(0, 60).map(l => ({ name: str(l.name, 80), qty: +l.qty || 0, amt: +l.amt || 0 }));

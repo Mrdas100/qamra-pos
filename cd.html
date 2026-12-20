@@ -1,26 +1,64 @@
 <!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شاهي قمرا</title>
 <style>
-*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:'IBM Plex Sans Arabic',Tahoma,system-ui,sans-serif;background:#f6efe6;color:#2b1418;overflow:hidden}
+*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:'Thmanyah Sans','IBM Plex Sans Arabic',Tahoma,system-ui,sans-serif;background:#f6efe6;color:#2b1418;overflow:hidden}
 .w{display:flex;height:100%}.side{width:36%;background:#4A1420;color:#f6efe6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.2vh;padding:3vh 2vw;text-align:center}
-.side img.lg{width:58%;max-width:320px;filter:brightness(0) invert(.96)}.side .qr{background:#fff;padding:1.2vh;border-radius:16px}.side .qr img{width:20vh;height:20vh;display:block}
+.side img.lg{width:58%;max-width:320px;filter:brightness(0) invert(.96)}.qr{background:#fff;padding:1.2vh;border-radius:16px}.qr img{display:block}.side .qr img{width:20vh;height:20vh}
 .side h2{margin:0;font-size:3.2vh}.side p{margin:0;font-size:2.3vh;opacity:.85;line-height:1.6}
 .main{flex:1;display:flex;flex-direction:column;padding:4vh 3vw}.lines{flex:1;overflow:hidden}
-.ln{display:flex;justify-content:space-between;align-items:center;font-size:3.4vh;padding:1.6vh 0;border-bottom:1px solid #e6d8c8}.ln .q{color:#8a5a63;font-weight:700;margin-inline-start:1.5vw}.ln b{white-space:nowrap}
+.ln{display:flex;justify-content:space-between;align-items:center;font-size:3.4vh;padding:1.6vh 0;border-bottom:1px solid #e6d8c8}.ln .q{color:#8a5a63;font-weight:700}.ln b{white-space:nowrap}
 .tot{background:#fff;border-radius:22px;padding:2.6vh 2vw;display:flex;justify-content:space-between;align-items:center;box-shadow:0 4px 18px rgba(74,20,32,.08)}.tot span{font-size:3.4vh}.tot b{font-size:7vh;color:#4A1420}
-.disc{font-size:2.6vh;color:#8a5a63;margin:1vh 0}.idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh}.idle h1{font-size:6vh;margin:0;color:#4A1420}.idle p{font-size:3vh;margin:0;color:#8a5a63}
-.big{font-size:12vh}
-</style></head><body><div class="w"><div class="side"><img class="lg" src="/logo.png" alt=""><h2>بطاقة قمرا ☕</h2><div class="qr"><img src="/loyqr.png" alt=""></div><p>امسح الكود وسجّل<br>واجمع أكواب شاهي مجانية</p></div><div class="main" id="m"></div><div id="st" style="position:fixed;bottom:6px;left:8px;font-size:11px;color:#b9a;opacity:.7"></div></div>
+.disc{font-size:2.6vh;color:#8a5a63;margin:1vh 0}.idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh}.idle h1{font-size:6vh;margin:0;color:#4A1420}.idle p{font-size:3vh;margin:0;color:#8a5a63}.big{font-size:12vh}
+/* ---- ads ---- */
+#ads{position:fixed;inset:0;z-index:5;background:#4A1420;display:none}#ads.on{display:block}
+.sl{position:absolute;inset:0;opacity:0;transition:opacity 1s ease;display:flex;align-items:center;justify-content:center;overflow:hidden}.sl.on{opacity:1}
+.sl.img img.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.sl.on.img img.bg{animation:kb 12s ease-out forwards}
+@keyframes kb{from{transform:scale(1.02)}to{transform:scale(1.14) translate(-1.5%,-1%)}}
+.cap{position:absolute;inset-inline:0;bottom:0;padding:6vh 5vw 5vh;background:linear-gradient(transparent,rgba(30,6,12,.85));color:#fff}.cap h2{margin:0;font-size:7vh}.cap p{margin:.6vh 0 0;font-size:3.4vh;opacity:.9}
+.sl.on .rise{animation:rise .9s cubic-bezier(.2,.8,.2,1) both}.sl.on .rise.d1{animation-delay:.25s}.sl.on .rise.d2{animation-delay:.5s}.sl.on .rise.d3{animation-delay:.75s}
+@keyframes rise{from{opacity:0;transform:translateY(5vh)}to{opacity:1;transform:none}}
+.brand{flex-direction:column;color:#f6efe6;text-align:center;background:radial-gradient(circle at 50% 40%,#6b1f2f,#3a0f19 70%)}
+.brand img{width:42vw;max-width:620px;filter:brightness(0) invert(.97)}.brand h1{font-size:8vh;margin:3vh 0 0}.brand p{font-size:3.6vh;opacity:.8;margin:1vh 0 0}
+.steam{position:absolute;bottom:-10vh;width:8vw;height:40vh;border-radius:50%;background:radial-gradient(ellipse,rgba(255,255,255,.16),transparent 70%);filter:blur(10px);animation:steam 7s linear infinite}
+.steam.s2{left:30%;animation-delay:2.3s}.steam.s3{left:62%;animation-delay:4.6s}.steam.s1{left:12%}.steam.s4{left:82%;animation-delay:1.2s}
+@keyframes steam{0%{transform:translateY(0) scaleX(1);opacity:0}20%{opacity:1}100%{transform:translateY(-120vh) scaleX(2.2);opacity:0}}
+.loy{background:linear-gradient(135deg,#f6efe6,#ead8c4);gap:6vw;padding:0 6vw}.loy .tx{flex:1;text-align:right}.loy h1{font-size:9vh;margin:0;color:#4A1420;line-height:1.25}.loy p{font-size:4vh;color:#7a4652;margin:2vh 0 0;line-height:1.5}
+.loy .qr{padding:2vh;border-radius:28px;box-shadow:0 10px 40px rgba(74,20,32,.18)}.loy .qr img{width:40vh;height:40vh}.sl.on .qr.pulse{animation:pulse 2.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.04)}}
+.cups{display:flex;gap:1.6vw;margin-top:4vh}.cups span{font-size:7vh;filter:grayscale(1);opacity:.35}.sl.on .cups span{animation:fill .4s ease forwards}.sl.on .cups span:nth-child(1){animation-delay:.9s}.sl.on .cups span:nth-child(2){animation-delay:1.3s}.sl.on .cups span:nth-child(3){animation-delay:1.7s}.sl.on .cups span:nth-child(4){animation-delay:2.1s}.sl.on .cups span:nth-child(5){animation-delay:2.5s}.sl.on .cups span:nth-child(6){animation-delay:3.1s;font-size:9vh}
+@keyframes fill{to{filter:none;opacity:1}}
+.pot{background:radial-gradient(circle at 70% 50%,#7a2333,#2e0b13 75%);color:#fff;gap:5vw;padding:0 7vw}.pot .tx{flex:1}.pot h1{font-size:9vh;margin:0;line-height:1.25}.pot p{font-size:4vh;opacity:.85;margin:2vh 0 0}
+.pot .em{font-size:30vh;animation:none}.sl.on .pot-em{animation:tilt 3s ease-in-out infinite;display:inline-block;transform-origin:70% 80%}@keyframes tilt{0%,100%{transform:rotate(0)}50%{transform:rotate(-14deg)}}
+.tags{display:flex;gap:1.4vw;margin-top:4vh;flex-wrap:wrap}.tags b{background:rgba(255,255,255,.12);border:1px solid rgba(255,255,255,.25);padding:1.2vh 2.2vw;border-radius:999px;font-size:3.2vh}
+#dots{position:fixed;bottom:2vh;left:50%;transform:translateX(-50%);display:flex;gap:8px;z-index:6}#dots i{width:10px;height:10px;border-radius:50%;background:rgba(255,255,255,.35)}#dots i.on{background:#fff}
+</style></head><body>
+<div class="w"><div class="side"><img class="lg" src="/logo.png" alt=""><h2>بطاقـة قمـرا ☕</h2><div class="qr"><img src="/loyqr.png" alt=""></div><p>امسـح الكـود وسجّـل<br>واجمـع أكـواب شاهـي مجانيـة</p></div><div class="main" id="m"></div></div>
+<div id="ads"></div><div id="dots"></div>
+<div id="st" style="position:fixed;bottom:6px;left:8px;font-size:11px;color:#b9a;opacity:.7;z-index:9"></div>
 <script>
-const m=document.getElementById('m');const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const f2=n=>(+n||0).toFixed(2);let tmr;
-function idle(){m.innerHTML='<div class="idle"><div class="big">🌙</div><h1>أهلاً بك في شاهي قمرا</h1><p>Welcome to Shahi Qamra</p></div>'}
+const m=document.getElementById('m'),A=document.getElementById('ads'),D=document.getElementById('dots');const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const f2=n=>(+n||0).toFixed(2);let tmr;
+const BUILT={
+ brand:`<div class="sl brand"><div class="steam s1"></div><div class="steam s2"></div><div class="steam s3"></div><div class="steam s4"></div><img class="rise" src="/logo.png" alt=""><h1 class="rise d1">حيّـاك الله</h1><p class="rise d2">شاهـي على أصولـه.. وجلسـة تونّـس</p></div>`,
+ loy:`<div class="sl loy"><div class="tx"><h1 class="rise">انضـم لبطاقـة قمـرا</h1><p class="rise d1">اجمـع أختامـك مع كـل طلـب<br>وكوبـك المجانـي علينـا ☕</p><div class="cups rise d2"><span>☕</span><span>☕</span><span>☕</span><span>☕</span><span>☕</span><span>🎁</span></div></div><div class="qr pulse rise d1"><img src="/loyqr.png" alt=""></div></div>`,
+ pot:`<div class="sl pot"><div class="tx"><h1 class="rise">ابريـق الشاهـي<br>للجلسـة الحلـوة</h1><p class="rise d1">أحمـر · بخـار · وأكثـر</p><div class="tags rise d2"><b>صغيـر</b><b>وسـط</b><b>كبيـر</b></div></div><div class="em rise d1"><span class="pot-em">🫖</span></div></div>`
+};
+let ADS={ads:[],builtin:{},dur:8},slides=[],si=0,rot=null,idleOn=false;
+function buildSlides(){const b=ADS.builtin||{};const out=[];if(b.brand!==false)out.push(BUILT.brand);
+ for(const a of ADS.ads||[])out.push(`<div class="sl img"><img class="bg" src="/api/cd/img/${a.id}" alt="">${a.title||a.sub?`<div class="cap">${a.title?`<h2 class="rise">${esc(a.title)}</h2>`:''}${a.sub?`<p class="rise d1">${esc(a.sub)}</p>`:''}</div>`:''}</div>`);
+ if(b.loy!==false)out.push(BUILT.loy);if(b.pot!==false)out.push(BUILT.pot);if(!out.length)out.push(BUILT.brand);
+ A.innerHTML=out.join('');slides=[...A.querySelectorAll('.sl')];D.innerHTML=slides.length>1?slides.map(()=>'<i></i>').join(''):'';si=-1;if(idleOn)next()}
+function next(){if(!slides.length)return;slides.forEach(s=>s.classList.remove('on'));si=(si+1)%slides.length;const s=slides[si];void s.offsetWidth;s.classList.add('on');[...D.children].forEach((d,i)=>d.classList.toggle('on',i===si));clearTimeout(rot);rot=setTimeout(next,(ADS.dur||8)*1000)}
+function idle(){m.innerHTML='';if(!idleOn){idleOn=true;A.classList.add('on');D.style.display='';si=-1;next()}}
+function active(){idleOn=false;clearTimeout(rot);A.classList.remove('on');D.style.display='none'}
 function show(d){clearTimeout(tmr);if(!d||d.t==='idle'||(d.t==='cart'&&!(d.lines||[]).length))return idle();
- if(d.t==='thanks'){m.innerHTML=`<div class="idle"><div class="big">❤️</div><h1>شكراً لك</h1><p>الإجمالي ${f2(d.total)} ر.س${d.change>0?' — الباقي '+f2(d.change)+' ر.س':''}</p><p>نتشرف بزيارتك مرة ثانية</p></div>`;tmr=setTimeout(idle,8000);return}
+ active();
+ if(d.t==='thanks'){m.innerHTML=`<div class="idle"><div class="big">❤️</div><h1>شكـراً لـك</h1><p>الإجمالي ${f2(d.total)} ر.س</p><p>نتشـرف بزيارتـك مـرة ثانيـة</p></div>`;tmr=setTimeout(idle,7000);return}
  const ls=d.lines.slice(-9);m.innerHTML=`<div class="lines">${d.lines.length>9?'<div class="disc">… +'+(d.lines.length-9)+'</div>':''}${ls.map(l=>`<div class="ln"><span>${esc(l.name)}&nbsp;&nbsp;<span class="q">×${l.qty}</span></span><b>${f2(l.amt)}</b></div>`).join('')}</div>${d.disc>0?`<div class="disc">خصم: −${f2(d.disc)} ر.س</div>`:''}<div class="tot"><span>الإجمالي (شامل الضريبة)</span><b>${f2(d.total)} <small style="font-size:3vh">ر.س</small></b></div>`}
-idle();
+function loadAds(){fetch('/api/cd/ads').then(r=>r.json()).then(j=>{ADS=j;buildSlides()}).catch(()=>{})}
+buildSlides();loadAds();setInterval(loadAds,10*60e3);idle();
 function hook(c){c.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};try{c.send('ready')}catch(x){}}
 if(navigator.presentation&&navigator.presentation.receiver){navigator.presentation.receiver.connectionList.then(l=>{l.connections.forEach(hook);l.onconnectionavailable=e=>hook(e.connection)})}
 try{const bc=new BroadcastChannel('qp_cd');bc.onmessage=e=>show(e.data)}catch(x){}
 const dev=new URLSearchParams(location.search).get('dev');
-if(dev){let es,pt;const poll=()=>fetch('/api/cd?dev='+encodeURIComponent(dev)).then(r=>r.json()).then(show).catch(()=>{});
- const st=document.getElementById('st');const go=()=>{try{es=new EventSource('/api/cd/stream?dev='+encodeURIComponent(dev));es.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};es.onopen=()=>{clearInterval(pt);pt=null;st.textContent='● '+dev};es.onerror=()=>{st.textContent='○ '+dev;if(!pt)pt=setInterval(poll,2000)}}catch(x){pt=setInterval(poll,2000)}};go()}
+if(dev){let es,pt;const st=document.getElementById('st');const poll=()=>fetch('/api/cd?dev='+encodeURIComponent(dev)).then(r=>r.json()).then(show).catch(()=>{});
+ try{es=new EventSource('/api/cd/stream?dev='+encodeURIComponent(dev));es.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};es.addEventListener('ads',loadAds);es.onopen=()=>{clearInterval(pt);pt=null;st.textContent='● '+dev};es.onerror=()=>{st.textContent='○ '+dev;if(!pt)pt=setInterval(poll,2000)}}catch(x){pt=setInterval(poll,2000)}}
 </script></body></html>
