@@ -2733,7 +2733,7 @@ async function dlvTest(src){try{await Sync.api('/api/dlv/test',{method:'POST',bo
 const CD={req:null,conn:null,bc:null};try{CD.bc=new BroadcastChannel('qp_cd')}catch(e){}
 function cdPayload(){const t=totals();return{t:'cart',lines:S.cart.map(l=>({name:l.name,qty:l.qty,amt:+(l.price*l.qty).toFixed(2)})),disc:t.disc,total:t.total}}
 let _cdT=null,_cdDev=null;function cdExt(){try{return localStorage.getItem('qp_cdext')==='1'}catch(e){return false}}
-async function cdRemote(d){if(!cdExt()||!Sync.ready)return;if(!_cdDev){try{_cdDev=(await chain()).prefix||'A'}catch(e){_cdDev='A'}}clearTimeout(_cdT);_cdT=setTimeout(()=>{Sync.api('/api/cd',{method:'POST',body:JSON.stringify({dev:_cdDev,d})}).catch(()=>{})},d.t==='thanks'?0:250)}
+async function cdRemote(d){if(!cdExt()||!Sync.ready)return;if(!_cdDev){try{_cdDev=(await chain()).prefix||'A'}catch(e){_cdDev='A'}}clearTimeout(_cdT);_cdT=setTimeout(()=>{Sync.api('/api/cd',{method:'POST',body:JSON.stringify({dev:_cdDev,d})}).then(r=>{if(!window._cdWarn&&r&&r.viewers===0){window._cdWarn=1;toast('شاشة العميل: التطبيق غير متصل (رمز '+_cdDev+')')}if(r&&r.viewers>0)window._cdWarn=0}).catch(e=>toast('شاشة العميل: '+(e.message||'خطأ')))},d.t==='thanks'?0:250)}
 function cdSend(d){d=d||cdPayload();cdRemote(d);try{if(CD.conn&&CD.conn.state==='connected')CD.conn.send(JSON.stringify(d))}catch(e){}try{CD.bc&&CD.bc.postMessage(d)}catch(e){}}
 function cdHook(c){CD.conn=c;try{localStorage.setItem('qp_cdid',c.id)}catch(e){}c.onconnect=()=>{cdSend();cdBtn()};c.onmessage=()=>cdSend();c.onclose=c.onterminate=()=>{CD.conn=null;cdBtn()};cdBtn();setTimeout(cdSend,300)}
 function cdReq(){if(!CD.req&&window.PresentationRequest){try{CD.req=new PresentationRequest([location.origin+'/cd.html'])}catch(e){}}return CD.req}

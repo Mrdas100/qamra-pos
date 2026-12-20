@@ -9,7 +9,7 @@
 .tot{background:#fff;border-radius:22px;padding:2.6vh 2vw;display:flex;justify-content:space-between;align-items:center;box-shadow:0 4px 18px rgba(74,20,32,.08)}.tot span{font-size:3.4vh}.tot b{font-size:7vh;color:#4A1420}
 .disc{font-size:2.6vh;color:#8a5a63;margin:1vh 0}.idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh}.idle h1{font-size:6vh;margin:0;color:#4A1420}.idle p{font-size:3vh;margin:0;color:#8a5a63}
 .big{font-size:12vh}
-</style></head><body><div class="w"><div class="side"><img class="lg" src="/logo.png" alt=""><h2>بطاقة قمرا ☕</h2><div class="qr"><img src="/loyqr.png" alt=""></div><p>امسح الكود وسجّل<br>واجمع أكواب شاهي مجانية</p></div><div class="main" id="m"></div></div>
+</style></head><body><div class="w"><div class="side"><img class="lg" src="/logo.png" alt=""><h2>بطاقة قمرا ☕</h2><div class="qr"><img src="/loyqr.png" alt=""></div><p>امسح الكود وسجّل<br>واجمع أكواب شاهي مجانية</p></div><div class="main" id="m"></div><div id="st" style="position:fixed;bottom:6px;left:8px;font-size:11px;color:#b9a;opacity:.7"></div></div>
 <script>
 const m=document.getElementById('m');const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const f2=n=>(+n||0).toFixed(2);let tmr;
 function idle(){m.innerHTML='<div class="idle"><div class="big">🌙</div><h1>أهلاً بك في شاهي قمرا</h1><p>Welcome to Shahi Qamra</p></div>'}
@@ -22,5 +22,5 @@ if(navigator.presentation&&navigator.presentation.receiver){navigator.presentati
 try{const bc=new BroadcastChannel('qp_cd');bc.onmessage=e=>show(e.data)}catch(x){}
 const dev=new URLSearchParams(location.search).get('dev');
 if(dev){let es,pt;const poll=()=>fetch('/api/cd?dev='+encodeURIComponent(dev)).then(r=>r.json()).then(show).catch(()=>{});
- const go=()=>{try{es=new EventSource('/api/cd/stream?dev='+encodeURIComponent(dev));es.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};es.onopen=()=>{clearInterval(pt);pt=null};es.onerror=()=>{if(!pt)pt=setInterval(poll,2000)}}catch(x){pt=setInterval(poll,2000)}};go()}
+ const st=document.getElementById('st');const go=()=>{try{es=new EventSource('/api/cd/stream?dev='+encodeURIComponent(dev));es.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};es.onopen=()=>{clearInterval(pt);pt=null;st.textContent='● '+dev};es.onerror=()=>{st.textContent='○ '+dev;if(!pt)pt=setInterval(poll,2000)}}catch(x){pt=setInterval(poll,2000)}};go()}
 </script></body></html>
