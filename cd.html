@@ -1,0 +1,23 @@
+<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>شاهي قمرا</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;height:100%;font-family:'IBM Plex Sans Arabic',Tahoma,system-ui,sans-serif;background:#f6efe6;color:#2b1418;overflow:hidden}
+.w{display:flex;height:100%}.side{width:36%;background:#4A1420;color:#f6efe6;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2.2vh;padding:3vh 2vw;text-align:center}
+.side img.lg{width:58%;max-width:320px;filter:brightness(0) invert(.96)}.side .qr{background:#fff;padding:1.2vh;border-radius:16px}.side .qr img{width:20vh;height:20vh;display:block}
+.side h2{margin:0;font-size:3.2vh}.side p{margin:0;font-size:2.3vh;opacity:.85;line-height:1.6}
+.main{flex:1;display:flex;flex-direction:column;padding:4vh 3vw}.lines{flex:1;overflow:hidden}
+.ln{display:flex;justify-content:space-between;align-items:center;font-size:3.4vh;padding:1.6vh 0;border-bottom:1px solid #e6d8c8}.ln .q{color:#8a5a63;font-weight:700;margin-inline-start:1.5vw}.ln b{white-space:nowrap}
+.tot{background:#fff;border-radius:22px;padding:2.6vh 2vw;display:flex;justify-content:space-between;align-items:center;box-shadow:0 4px 18px rgba(74,20,32,.08)}.tot span{font-size:3.4vh}.tot b{font-size:7vh;color:#4A1420}
+.disc{font-size:2.6vh;color:#8a5a63;margin:1vh 0}.idle{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:2vh}.idle h1{font-size:6vh;margin:0;color:#4A1420}.idle p{font-size:3vh;margin:0;color:#8a5a63}
+.big{font-size:12vh}
+</style></head><body><div class="w"><div class="side"><img class="lg" src="/logo.png" alt=""><h2>بطاقة قمرا ☕</h2><div class="qr"><img src="/loyqr.png" alt=""></div><p>امسح الكود وسجّل<br>واجمع أكواب شاهي مجانية</p></div><div class="main" id="m"></div></div>
+<script>
+const m=document.getElementById('m');const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));const f2=n=>(+n||0).toFixed(2);let tmr;
+function idle(){m.innerHTML='<div class="idle"><div class="big">🌙</div><h1>أهلاً بك في شاهي قمرا</h1><p>Welcome to Shahi Qamra</p></div>'}
+function show(d){clearTimeout(tmr);if(!d||d.t==='idle'||(d.t==='cart'&&!(d.lines||[]).length))return idle();
+ if(d.t==='thanks'){m.innerHTML=`<div class="idle"><div class="big">❤️</div><h1>شكراً لك</h1><p>الإجمالي ${f2(d.total)} ر.س${d.change>0?' — الباقي '+f2(d.change)+' ر.س':''}</p><p>نتشرف بزيارتك مرة ثانية</p></div>`;tmr=setTimeout(idle,8000);return}
+ const ls=d.lines.slice(-9);m.innerHTML=`<div class="lines">${d.lines.length>9?'<div class="disc">… +'+(d.lines.length-9)+'</div>':''}${ls.map(l=>`<div class="ln"><span>${esc(l.name)}&nbsp;&nbsp;<span class="q">×${l.qty}</span></span><b>${f2(l.amt)}</b></div>`).join('')}</div>${d.disc>0?`<div class="disc">خصم: −${f2(d.disc)} ر.س</div>`:''}<div class="tot"><span>الإجمالي (شامل الضريبة)</span><b>${f2(d.total)} <small style="font-size:3vh">ر.س</small></b></div>`}
+idle();
+function hook(c){c.onmessage=e=>{try{show(JSON.parse(e.data))}catch(x){}};try{c.send('ready')}catch(x){}}
+if(navigator.presentation&&navigator.presentation.receiver){navigator.presentation.receiver.connectionList.then(l=>{l.connections.forEach(hook);l.onconnectionavailable=e=>hook(e.connection)})}
+try{const bc=new BroadcastChannel('qp_cd');bc.onmessage=e=>show(e.data)}catch(x){}
+</script></body></html>
