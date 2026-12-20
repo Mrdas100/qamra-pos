@@ -10,5 +10,14 @@
     "contentInset": "never",
     "limitsNavigationsToAppBoundDomains": true,
     "backgroundColor": "#FAF7F2"
+  },
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
+    }
   }
 }

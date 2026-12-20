@@ -73,6 +73,7 @@
 	<key>WKAppBoundDomains</key>
 	<array>
 		<string>web-production-8a03b3cd.up.railway.app</string>
+		<string>pos.mrdas100.xyz</string>
 	</array>
 </dict>
 </plist>

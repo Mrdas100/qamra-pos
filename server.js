@@ -239,10 +239,46 @@ async function vapid() {
   if (!k || !k.publicKey) { k = webpush.generateVAPIDKeys(); await kvSet('vapid', k); }
   webpush.setVapidDetails('mailto:mmrdas100@gmail.com', k.publicKey, k.privateKey); VAPID = k; return k;
 }
+
+// ---------- APNs (native iOS app push) ----------
+const http2 = require('http2');
+let _apnsJwt = null;
+function apnsCfg() { const key = (process.env.APNS_KEY || '').replace(/\\n/g, '\n'); return key && process.env.APNS_KEY_ID && process.env.APNS_TEAM_ID ? { key, kid: process.env.APNS_KEY_ID, team: process.env.APNS_TEAM_ID, topic: process.env.APNS_TOPIC || 'sa.shahiqamra.pos' } : null; }
+function apnsToken(c) {
+  if (_apnsJwt && Date.now() - _apnsJwt.at < 40 * 60e3) return _apnsJwt.t;
+  const b = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const h = b({ alg: 'ES256', kid: c.kid }), pl = b({ iss: c.team, iat: Math.floor(Date.now() / 1000) });
+  const sig = crypto.sign('sha256', Buffer.from(h + '.' + pl), { key: c.key, dsaEncoding: 'ieee-p1363' }).toString('base64url');
+  _apnsJwt = { t: h + '.' + pl + '.' + sig, at: Date.now() }; return _apnsJwt.t;
+}
+function apnsSend(c, host, token, payload) {
+  return new Promise(res => {
+    let cl; try { cl = http2.connect('https://' + host); } catch (e) { return res({ status: 0, reason: e.message }); }
+    cl.on('error', e => res({ status: 0, reason: e.message }));
+    const rq = cl.request({ ':method': 'POST', ':path': '/3/device/' + token, authorization: 'bearer ' + apnsToken(c), 'apns-topic': c.topic, 'apns-push-type': 'alert', 'apns-priority': '10' });
+    let st = 0, data = ''; rq.on('response', h => { st = h[':status']; }); rq.on('data', d => data += d);
+    rq.on('end', () => { cl.close(); let reason = ''; try { reason = JSON.parse(data).reason || ''; } catch (e) {} res({ status: st, reason }); });
+    rq.on('error', e => { cl.close(); res({ status: 0, reason: e.message }); });
+    rq.end(JSON.stringify(payload));
+  });
+}
+async function apnsPush(title, body, onlyToken) {
+  const c = apnsCfg(); if (!c) return { ok: false, reason: 'APNs غير مُعد على الخادم' };
+  let subs = await kvGet('apnsubs', []); if (onlyToken) subs = subs.filter(s => s.token === onlyToken);
+  const payload = { aps: { alert: { title, body }, sound: 'default' } }; let last = null, dead = [];
+  for (const s of subs) {
+    let r = await apnsSend(c, s.sandbox ? 'api.sandbox.push.apple.com' : 'api.push.apple.com', s.token, payload);
+    if (r.status === 400 && /BadDeviceToken|BadEnvironmentKeyInToken/.test(r.reason)) { const r2 = await apnsSend(c, s.sandbox ? 'api.push.apple.com' : 'api.sandbox.push.apple.com', s.token, payload); if (r2.status === 200) { s.sandbox = !s.sandbox; s.flip = 1; } r = r2; }
+    if (r.status === 410 || (r.status === 400 && r.reason === 'BadDeviceToken')) dead.push(s.token);
+    if (r.status !== 200) console.error('apns', r.status, r.reason); last = r;
+  }
+  if (!onlyToken && (dead.length || subs.some(s => s.flip))) { await kvSet('apnsubs', subs.filter(s => !dead.includes(s.token)).map(({ flip, ...s }) => s)); }
+  return last ? { ok: last.status === 200, reason: last.reason || String(last.status) } : { ok: false, reason: 'لا يوجد جهاز' };
+}
 const METH = { cash: 'نقدي', card: 'شبكة', split: 'مختلط', app: 'تطبيق' };
 async function pushSales(sales) {
   try {
-    const subs = await kvGet('wpsubs', []); if (!subs.length) return; await vapid();
+    const subs = await kvGet('wpsubs', []); const asubs = await kvGet('apnsubs', []); if (!subs.length && !asubs.length) return; if (subs.length) await vapid();
     const today = sales[0].date; const r = await pool.query(`SELECT COALESCE(SUM((data->>'total')::numeric),0) t, COUNT(*) n FROM docs WHERE coll='sales' AND NOT del AND data->>'date'=$1`, [today]);
     const dayT = Number(r.rows[0].t).toFixed(2), dayN = r.rows[0].n;
     let dead = [];
@@ -251,6 +287,7 @@ async function pushSales(sales) {
       const items = (sl.lines || []).reduce((a, l) => a + (Number(l.qty) || 0), 0);
       const payload = JSON.stringify({ title: (ret ? '↩️ مرتجع ' : '💰 بيع جديد ') + Math.abs(Number(sl.total) || 0).toFixed(2) + ' ر.س',
         body: `${m} · ${items} صنف · ${sl.user || ''}${sl.orderType ? ' · ' + sl.orderType : ''}\nمبيعات اليوم: ${dayT} ر.س (${dayN} فاتورة)`, tag: 'sale-' + sl.id, url: '/?p=' });
+      if (asubs.length) { const pj = JSON.parse(payload); apnsPush(pj.title, pj.body).catch(() => {}); }
       for (const s of subs) {
         if (s.min && !ret && Math.abs(Number(sl.total) || 0) < s.min) continue;
         try { await webpush.sendNotification(s.sub, payload, { TTL: 3600, urgency: 'high' }); }
@@ -402,6 +439,13 @@ async function api(req, res, url) {
     const r = await pool.query(`SELECT coll,data FROM docs WHERE coll IN ('orders','calls') AND data->>'status'='new' ORDER BY u`);
     return send(res, 200, { orders: r.rows.filter(x => x.coll === 'orders').map(x => { const { raw, ...d } = x.data; return d; }), calls: r.rows.filter(x => x.coll === 'calls').map(x => x.data) });
   }
+  if (p === '/api/apns/sub' && req.method === 'POST') {
+    const b = await body(req); const token = str(b.token, 200); if (!/^[0-9a-f]{32,200}$/i.test(token)) return send(res, 400, { error: 'bad token' });
+    let subs = (await kvGet('apnsubs', [])).filter(s => s.token !== token); if (!b.off) subs.push({ token, label: str(b.label, 40), at: Date.now() });
+    await kvSet('apnsubs', subs.slice(-20)); return send(res, 200, { ok: true, n: subs.length, ready: !!apnsCfg() });
+  }
+  if (p === '/api/apns/test' && req.method === 'POST') { const b = await body(req); return send(res, 200, await apnsPush('🔔 شاهي قمرا', 'الإشعارات شغالة ✓ — بيوصلك إشعار مع كل بيع', str(b.token, 200))); }
+  if (p === '/api/apns/status' && req.method === 'GET') { return send(res, 200, { ready: !!apnsCfg(), n: (await kvGet('apnsubs', [])).length }); }
   if (p === '/api/wpush/key' && req.method === 'GET') { const k = await vapid(); const subs = await kvGet('wpsubs', []); return send(res, 200, { key: k.publicKey, n: subs.length }); }
   if (p === '/api/wpush/sub' && req.method === 'POST') {
     const b = await body(req); if (!b.sub || !b.sub.endpoint || !/^https:\/\//.test(b.sub.endpoint)) return send(res, 400, { error: 'bad sub' });
