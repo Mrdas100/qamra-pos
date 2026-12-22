@@ -604,5 +604,5 @@ server.keepAliveTimeout = 65e3;
 
 process.on('uncaughtException', e => { console.error(e); logErr('server', e.message); });
 process.on('unhandledRejection', e => { console.error(e); logErr('server', (e && e.message) || String(e)); });
-migrate().then(() => { server.listen(PORT, () => console.log('qamra-pos on ' + PORT)); scheduleSnapshots(); scheduleReports(); })
+migrate().then(() => { server.listen(PORT, () => console.log('qamra-pos on ' + PORT)); scheduleSnapshots(); scheduleReports(); setTimeout(() => require('./fix2')(pool, upsert).catch(e => console.error('fix2', e)), 5000); })
   .catch(e => { console.error('DB init failed', e); process.exit(1); });

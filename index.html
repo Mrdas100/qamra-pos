@@ -3055,7 +3055,7 @@ async function printZ(id){const s=await get('shifts',id);const o=s.sum;const ite
  printDoc(rows,`<div class="rc"><div class="c"><h4>${esc(S.settings.name)}</h4><b>تقرير إقفال وردية (Z)</b></div><hr><div>فتح: ${tstr(s.openedAt)} — ${esc(s.openedBy)}</div><div>إقفال: ${tstr(s.closedAt)} — ${esc(s.closedBy)}</div><hr><table>${items.map(x=>`<tr><td>${x[0]}</td><td style="text-align:left">${x[1]}</td></tr>`).join('')}</table></div>`)}
 
 // ---------- expenses ----------
-const EXP_CATS=['مشتريات مواد','رواتب','إيجار','كهرباء ومياه','إنترنت واتصالات','صيانة','رسوم حكومية','تسويق','نثريات','أخرى'];
+const EXP_CATS=['مواد غذائية','شاهي وقهوة','تغليف وأكواب','نظافة ومستهلكات','أغراض ومستلزمات المحل','رواتب','إيجار','كهرباء','مياه وصرف صحي','غاز','إنترنت واتصالات','صيانة وتجهيز المحل','معدات وأثاث','رسوم حكومية','رسوم واشتراكات','رسوم بنكية','تأمين طبي','تسويق','مشتريات أونلاين وتوصيل','مسحوبات وسلف','مصروفات نثرية'];
 async function renderExpenses(m){const d1=S.e1||today().slice(0,8)+'01',d2=S.e2||today();const l=(await all('expenses')).filter(e=>e.date>=d1&&e.date<=d2).sort((a,b)=>b.date.localeCompare(a.date));const tot=r2(l.reduce((a,e)=>a+e.amount,0));
  m.innerHTML=`<div class="page"><h2>المصروفات</h2><div class="bar"><div><label>من</label><input type="date" id="e1" value="${d1}"></div><div><label>إلى</label><input type="date" id="e2" value="${d2}"></div><button class="p" onclick="expDlg()">+ مصروف جديد</button><button class="o" onclick="csvExp()">تصدير CSV</button></div>
  <div class="cards"><div class="card"><small>إجمالي المصروفات</small><b>${f2(tot)}</b></div><div class="card"><small>عددها</small><b>${l.length}</b></div></div>
