@@ -11,7 +11,7 @@
 /* ---- ads ---- */
 #ads{position:fixed;inset:0;z-index:5;background:#4A1420;display:none}#ads.on{display:block}
 .sl{position:absolute;inset:0;opacity:0;transition:opacity 1s ease;display:flex;align-items:center;justify-content:center;overflow:hidden}.sl.on{opacity:1}
-.sl.img img.bg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.sl.on.img img.bg{animation:kb 12s ease-out forwards}
+.sl.img img.bg{position:absolute;inset:-4%;width:108%;height:108%;object-fit:cover;filter:blur(28px) brightness(.55)}.sl.img img.fg{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}.sl.on.img img.bg{animation:kb 12s ease-out forwards}
 @keyframes kb{from{transform:scale(1.02)}to{transform:scale(1.14) translate(-1.5%,-1%)}}
 .cap{position:absolute;inset-inline:0;bottom:0;padding:6vh 5vw 5vh;background:linear-gradient(transparent,rgba(30,6,12,.85));color:#fff}.cap h2{margin:0;font-size:7vh}.cap p{margin:.6vh 0 0;font-size:3.4vh;opacity:.9}
 .sl.on .rise{animation:rise .9s cubic-bezier(.2,.8,.2,1) both}.sl.on .rise.d1{animation-delay:.25s}.sl.on .rise.d2{animation-delay:.5s}.sl.on .rise.d3{animation-delay:.75s}
@@ -43,7 +43,7 @@ const BUILT={
 };
 let ADS={ads:[],builtin:{},dur:8},slides=[],si=0,rot=null,idleOn=false;
 function buildSlides(){const b=ADS.builtin||{};const out=[];if(b.brand!==false)out.push(BUILT.brand);
- for(const a of ADS.ads||[])out.push(`<div class="sl img"><img class="bg" src="/api/cd/img/${a.id}" alt="">${a.title||a.sub?`<div class="cap">${a.title?`<h2 class="rise">${esc(a.title)}</h2>`:''}${a.sub?`<p class="rise d1">${esc(a.sub)}</p>`:''}</div>`:''}</div>`);
+ for(const a of ADS.ads||[])out.push(`<div class="sl img"><img class="bg" src="/api/cd/img/${a.id}" alt=""><img class="fg" src="/api/cd/img/${a.id}" alt="">${a.title||a.sub?`<div class="cap">${a.title?`<h2 class="rise">${esc(a.title)}</h2>`:''}${a.sub?`<p class="rise d1">${esc(a.sub)}</p>`:''}</div>`:''}</div>`);
  if(b.loy!==false)out.push(BUILT.loy);if(b.pot!==false)out.push(BUILT.pot);if(!out.length)out.push(BUILT.brand);
  A.innerHTML=out.join('');slides=[...A.querySelectorAll('.sl')];D.innerHTML=slides.length>1?slides.map(()=>'<i></i>').join(''):'';si=-1;if(idleOn)next()}
 function next(){if(!slides.length)return;slides.forEach(s=>s.classList.remove('on'));si=(si+1)%slides.length;const s=slides[si];void s.offsetWidth;s.classList.add('on');[...D.children].forEach((d,i)=>d.classList.toggle('on',i===si));clearTimeout(rot);rot=setTimeout(next,(ADS.dur||8)*1000)}
