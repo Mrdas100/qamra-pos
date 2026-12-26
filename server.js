@@ -281,12 +281,17 @@ async function pushSales(sales) {
     const subs = await kvGet('wpsubs', []); const asubs = await kvGet('apnsubs', []); if (!subs.length && !asubs.length) return; if (subs.length) await vapid();
     const today = sales[0].date; const r = await pool.query(`SELECT COALESCE(SUM((data->>'total')::numeric),0) t, COUNT(*) n FROM docs WHERE coll='sales' AND NOT del AND data->>'date'=$1`, [today]);
     const dayT = Number(r.rows[0].t).toFixed(2), dayN = r.rows[0].n;
-    let dead = [];
+    let dead = []; const shT = {};
     for (const sl of sales) {
+      let sh = '';
+      if (sl.shiftId) {
+        if (!shT[sl.shiftId]) { const q = await pool.query(`SELECT COALESCE(SUM((data->>'total')::numeric),0) t, COUNT(*) n FROM docs WHERE coll='sales' AND NOT del AND data->>'shiftId'=$1`, [String(sl.shiftId)]); shT[sl.shiftId] = q.rows[0]; }
+        sh = `مبيعات الوردية: ${Number(shT[sl.shiftId].t).toFixed(2)} ر.س (${shT[sl.shiftId].n} فاتورة)\n`;
+      }
       const ret = sl.type === 'return'; const m = sl.method === 'app' && sl.dlv ? sl.dlv.name : (METH[sl.method] || sl.method || '');
       const items = (sl.lines || []).reduce((a, l) => a + (Number(l.qty) || 0), 0);
       const payload = JSON.stringify({ title: (ret ? '↩️ مرتجع ' : '💰 بيع جديد ') + Math.abs(Number(sl.total) || 0).toFixed(2) + ' ر.س',
-        body: `${m} · ${items} صنف · ${sl.user || ''}${sl.orderType ? ' · ' + sl.orderType : ''}\nمبيعات اليوم: ${dayT} ر.س (${dayN} فاتورة)`, tag: 'sale-' + sl.id, url: '/?p=' });
+        body: `${m} · ${items} صنف · ${sl.user || ''}${sl.orderType ? ' · ' + sl.orderType : ''}\n${sh}مبيعات اليوم: ${dayT} ر.س (${dayN} فاتورة)`, tag: 'sale-' + sl.id, url: '/?p=' });
       if (asubs.length) { const pj = JSON.parse(payload); apnsPush(pj.title, pj.body).catch(() => {}); }
       for (const s of subs) {
         if (s.min && !ret && Math.abs(Number(sl.total) || 0) < s.min) continue;
