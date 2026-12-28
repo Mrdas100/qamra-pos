@@ -335,6 +335,28 @@ async function api(req, res, url) {
   }
 
   // ---- public (table menu) ----
+  // ---- read-only report (key in REPORT_KEY env, sent as X-Report-Key) ----
+  if (p === '/api/xreport' && req.method === 'GET') {
+    const K = process.env.REPORT_KEY || '', k = String(req.headers['x-report-key'] || '');
+    if (K.length < 24 || k.length !== K.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(K))) { limited('rep:' + ip(req), 5, 600e3); return send(res, 401, { error: 'unauthorized' }); }
+    if (limited('repok:' + ip(req), 60, 600e3)) return send(res, 429, { error: 'too many' });
+    const toUtc = v => { const m = /^(\d{4}-\d{2}-\d{2})(?:T(\d{2}):(\d{2}))?$/.exec(v || ''); if (!m) return null; return new Date(Date.parse(`${m[1]}T${m[2] || '00'}:${m[3] || '00'}:00+03:00`)).toISOString(); };
+    const nowR = new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
+    const from = toUtc(url.searchParams.get('from')) || toUtc(nowR), to = toUtc(url.searchParams.get('to')) || new Date().toISOString();
+    const q = async (coll) => (await pool.query(`SELECT data FROM docs WHERE coll=$1 AND NOT del AND data->>'at' >= $2 AND data->>'at' < $3`, [coll, from, to])).rows.map(r => r.data);
+    const sales = await q('sales'), exps = await q('expenses'), mv = await q('cashmv');
+    const r2 = x => Math.round(x * 100) / 100, tot = (a, f) => r2(a.reduce((s, x) => s + (Number(f(x)) || 0), 0));
+    const sum = a => ({ n: a.filter(x => x.type !== 'return').length, returns: a.filter(x => x.type === 'return').length, total: tot(a, x => x.total), cash: tot(a, x => x.pay && x.pay.cash), card: tot(a, x => x.pay && x.pay.card), app: tot(a, x => x.pay && x.pay.app), disc: tot(a, x => x.disc), vat: tot(a, x => x.vat) });
+    const byShift = {}, byHour = {};
+    for (const x of sales) { (byShift[x.shiftId || '-'] = byShift[x.shiftId || '-'] || []).push(x); const h = new Date(Date.parse(x.at) + 3 * 3600e3).toISOString().slice(0, 13).replace('T', ' '); byHour[h] = r2((byHour[h] || 0) + (Number(x.total) || 0)); }
+    const shIds = Object.keys(byShift).filter(x => x !== '-');
+    const shDocs = shIds.length ? (await pool.query(`SELECT data FROM docs WHERE coll='shifts' AND id = ANY($1)`, [shIds])).rows.map(r => r.data) : [];
+    const shifts = Object.entries(byShift).map(([id, a]) => { const d = shDocs.find(s => String(s.id) === id) || {}; return { id, user: d.user || d.openedBy || null, openedAt: d.openedAt || d.at || null, closedAt: d.closedAt || null, ...sum(a) }; });
+    const top = {}; for (const x of sales) for (const l of (x.lines || [])) { const n = (l.name || '') + (l.size ? ' ' + l.size : ''); top[n] = top[n] || { qty: 0, total: 0 }; top[n].qty += Number(l.qty) || 0; top[n].total = r2(top[n].total + (Number(l.total != null ? l.total : (l.price || 0) * (l.qty || 0)) || 0)); }
+    return send(res, 200, { from, to, sales: sum(sales), shifts, byHour, top: Object.entries(top).sort((a, b) => b[1].qty - a[1].qty).slice(0, 30),
+      expenses: { total: tot(exps, x => x.amount), fromDrawer: tot(exps.filter(x => x.fromDrawer), x => x.amount), items: exps.map(x => ({ at: x.at, name: x.name, cat: x.cat, amount: x.amount, method: x.method, fromDrawer: !!x.fromDrawer, user: x.user })) },
+      drawer: { out: tot(mv.filter(x => x.type === 'out'), x => x.amount), in: tot(mv.filter(x => x.type === 'in'), x => x.amount), items: mv.map(x => ({ at: x.at, type: x.type, amount: x.amount, reason: x.reason, user: x.user })) } });
+  }
   if (p === '/api/menu' && req.method === 'GET') return send(res, 200, await menu());
   if (p === '/api/orders' && req.method === 'POST') {
     if (limited('ord:' + ip(req), 6, 10 * 60e3)) return send(res, 429, { error: 'طلبات كثيرة' });
