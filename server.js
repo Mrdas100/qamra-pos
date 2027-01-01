@@ -337,8 +337,12 @@ async function api(req, res, url) {
   // ---- public (table menu) ----
   // ---- add-only expense (same key); cannot edit or delete ----
   if (p === '/api/xexpense' && req.method === 'POST') {
-    const K = process.env.REPORT_KEY || '', k = String(req.headers['x-report-key'] || '');
-    if (K.length < 24 || k.length !== K.length || !crypto.timingSafeEqual(Buffer.from(k), Buffer.from(K))) { limited('rep:' + ip(req), 5, 600e3); return send(res, 401, { error: 'unauthorized' }); }
+    // accepts REPORT_KEY (user "Claude") or any EXPENSE_KEYS entry "label:key,label2:key2" (add-only keys)
+    const k = String(req.headers['x-report-key'] || req.headers['x-expense-key'] || '');
+    const eq = (a, b) => a.length >= 24 && a.length === b.length && crypto.timingSafeEqual(Buffer.from(a), Buffer.from(b));
+    let who = eq(process.env.REPORT_KEY || '', k) ? 'Claude' : null;
+    if (!who) for (const pair of String(process.env.EXPENSE_KEYS || '').split(',')) { const i = pair.indexOf(':'); if (i > 0 && eq(pair.slice(i + 1).trim(), k)) { who = pair.slice(0, i).trim(); break; } }
+    if (!who) { limited('rep:' + ip(req), 5, 600e3); return send(res, 401, { error: 'unauthorized' }); }
     if (limited('xexp:' + ip(req), 30, 3600e3)) return send(res, 429, { error: 'too many' });
     const b = await body(req); const amount = Math.round(Number(b.amount) * 100) / 100;
     const date = /^\d{4}-\d{2}-\d{2}$/.test(b.date || '') ? b.date : new Date(Date.now() + 3 * 3600e3).toISOString().slice(0, 10);
@@ -346,8 +350,9 @@ async function api(req, res, url) {
     if (!name || !(amount > 0 && amount < 100000)) return send(res, 400, { error: 'name and amount required' });
     const vat = b.vat === true ? Math.round(amount * 15 / 115 * 100) / 100 : (Number(b.vat) > 0 && Number(b.vat) < amount ? Math.round(Number(b.vat) * 100) / 100 : 0);
     const now = Date.now();
-    const e = { id: now.toString(36) + crypto.randomBytes(3).toString('hex'), date, name, cat, method, amount, vat, fromDrawer: false, shiftId: null, note: str(b.note, 300), user: 'Claude', at: new Date(now).toISOString(), _u: now };
-    await upsert(pool, 'expenses', e); notify(); console.log('XEXP', e.id, date, amount, name);
+    const e = { id: now.toString(36) + crypto.randomBytes(3).toString('hex'), date, name, cat, method, amount, vat, fromDrawer: false, shiftId: null, note: str(b.note, 300), user: who, at: new Date(now).toISOString(), _u: now };
+    if (b.dryRun === true) return send(res, 200, { ok: true, dryRun: true, expense: e });
+    await upsert(pool, 'expenses', e); notify(); console.log('XEXP', who, e.id, date, amount, name);
     return send(res, 200, { ok: true, expense: e });
   }
   // ---- read-only report (key in REPORT_KEY env, sent as X-Report-Key) ----
